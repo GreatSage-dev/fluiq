@@ -1,0 +1,29 @@
+{
+  "verifiedAt": "2026-12-07T22:57:01.716Z",
+  "durationMs": 20783,
+  "rpc": "https://api.devnet.solana.com",
+  "programId": "EvWE8LGzzyZRDASKLnLBy9qZRuL8iaJYiPf2mRZh75yV",
+  "collateralMint": "DeemMBpjJj3YCRxiZf8ZSTeoxTSvVrjberUVefRsTzUt",
+  "authority": "3ng7TwHEyFfSyuqhxZbZJE6uYQXfsqRLj88MwhbiFn1X",
+  "trader": "5UYmKHDu5sGWruv97aqhhkHQQjGXeAnFL72jwJqq5uAY",
+  "liveSolSpotUsd": 59.28,
+  "strikeUsd": 59.99,
+  "initialPriceBps": 150,
+  "marketId": 297,
+  "transactions": {
+    "createMarket": "4Kni11ssMjqRGGYtkMNhG96nVNe3o8h5Buw7LVu1FbqKvUvRJR8BBymCGjJgVoUnzU7qvBZiVB3HZtyoVW1XnZsC",
+    "initializePool": "3yhA1CZNXtiffjRCvw9SU27mrQyQHzRZ9y8pganpBiPajVeCHyyP7pKMnX5TPc9VDFPBoeemJCrtr4f5gqTeZAfQ",
+    "faucetDrip": "5bM1yu57uBfoVHLjDVh9Fdwck8uXMo5t8U4siFxdwfgo5emsqt8nnvSD7sd1NhLotpx4Gk5aKNDsE5A5qKRBAJPa",
+    "atomicEntry": "ajUWFJdAMBt43wRocm84SiAKiYXcJTpNNUDnuVLGxJFCeh97ihwiFjnXM8JRzKCQDAx7bmHCGNM3KyLDbv4ggot",
+    "atomicMidRoundCashOut": "51oNzZfDWaYMqdzqfnzMEXS6xpQazcncKnAFNfNFNX5y7pSzSjr5pZWUjrWu7TQywkxoDNfY6Cccuw9hckkd64se"
+  },
+  "metrics": {
+    "entryCollateralUsd": 10,
+    "yesSharesReceived": 191.7789,
+    "impliedMultiple": 19.18,
+    "midRoundSharesExited": 95.8894,
+    "midRoundCashOutUsd": 7.1452,
+    "poolCollateralReserveAfterUsd": 202.9119,
+    "solvencyRatioAfter": 2.1148
+  }
+}

@@ -2,15 +2,15 @@
   "SOL": {
     "symbol": "SOL",
     "mint": "So11111111111111111111111111111111111111112",
-    "spotUsd": 59.38,
-    "change1hPct": 0.33,
-    "change24hPct": -2,
-    "volume24hUsd": 93843014.68,
-    "dexLiquidityUsd": 14111331.42,
+    "spotUsd": 59.65,
+    "change1hPct": 0.94,
+    "change24hPct": -1.95,
+    "volume24hUsd": 93520451.17,
+    "dexLiquidityUsd": 14210664.25,
     "dexPairUrl": "https://dexscreener.com/solana/czfq3xzzdmsdgduyrnltrhgc47cxcztlg4crryfu44ze",
-    "annualizedVolEst": 0.45,
-    "phoenixPerpTvlUsd": 25412856.9919,
-    "fetchedAt": "2026-12-07T22:49:30.843Z",
+    "annualizedVolEst": 0.88,
+    "phoenixPerpTvlUsd": 25413885.67707,
+    "fetchedAt": "2026-12-07T23:22:22.141Z",
     "fromCache": false
   }
 }

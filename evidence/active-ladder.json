@@ -1,0 +1,41 @@
+{
+  "symbol": "SOL",
+  "collateralMint": "DeemMBpjJj3YCRxiZf8ZSTeoxTSvVrjberUVefRsTzUt",
+  "authority": "3ng7TwHEyFfSyuqhxZbZJE6uYQXfsqRLj88MwhbiFn1X",
+  "updatedAt": "2026-12-07T23:22:21.290Z",
+  "rungs": [
+    {
+      "marketId": 298,
+      "offsetPct": 2,
+      "strikeUsd": 60.72,
+      "entrySpotUsd": 59.53,
+      "seededPriceBps": 150,
+      "createdAt": "2026-12-07T23:22:07.219Z"
+    },
+    {
+      "marketId": 299,
+      "offsetPct": 0.8,
+      "strikeUsd": 60.01,
+      "entrySpotUsd": 59.53,
+      "seededPriceBps": 1381,
+      "createdAt": "2026-12-07T23:22:11.473Z"
+    },
+    {
+      "marketId": 300,
+      "offsetPct": -0.8,
+      "strikeUsd": 59.05,
+      "entrySpotUsd": 59.53,
+      "seededPriceBps": 8622,
+      "createdAt": "2026-12-07T23:22:17.592Z"
+    },
+    {
+      "marketId": 301,
+      "offsetPct": -2,
+      "strikeUsd": 58.34,
+      "entrySpotUsd": 59.53,
+      "seededPriceBps": 9850,
+      "createdAt": "2026-12-07T23:22:21.290Z"
+    }
+  ],
+  "recentResolutions": []
+}
