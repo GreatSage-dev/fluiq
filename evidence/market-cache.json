@@ -1,0 +1,16 @@
+{
+  "SOL": {
+    "symbol": "SOL",
+    "mint": "So11111111111111111111111111111111111111112",
+    "spotUsd": 59.38,
+    "change1hPct": 0.33,
+    "change24hPct": -2,
+    "volume24hUsd": 93843014.68,
+    "dexLiquidityUsd": 14111331.42,
+    "dexPairUrl": "https://dexscreener.com/solana/czfq3xzzdmsdgduyrnltrhgc47cxcztlg4crryfu44ze",
+    "annualizedVolEst": 0.45,
+    "phoenixPerpTvlUsd": 25412856.9919,
+    "fetchedAt": "2026-12-07T22:49:30.843Z",
+    "fromCache": false
+  }
+}
