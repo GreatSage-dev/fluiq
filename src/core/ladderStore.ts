@@ -14,6 +14,7 @@ import {
 import { ensureSolBalance, getOrCreateFusdMint, loadOrCreateAuthority } from './devnetAuthority';
 import { fetchLiveAssetFeed, LiveAssetFeed } from './marketData';
 import { compareCpmmSlippage, digitalStrikeProbBps, perpWickComparison, TOKEN_UNIT } from './pmAmmMath';
+import { buildResolutionMemoIx, fetchPythSolPrice, PYTH_SOL_USD_DEVNET } from './pythOnChain';
 
 export interface LadderRungMeta {
   marketId: number;
@@ -77,7 +78,11 @@ export async function rollStrikeLadder(durationSec: number = 900): Promise<{
   feed: LiveAssetFeed;
 }> {
   const connection = new Connection(DEFAULT_DEVNET_RPC, 'confirmed');
-  const feed = await fetchLiveAssetFeed('SOL');
+  const [feed, pythOracle] = await Promise.all([
+    fetchLiveAssetFeed('SOL'),
+    fetchPythSolPrice(connection),
+  ]);
+  const resolveSpotUsd = pythOracle ? pythOracle.priceUsd : feed.spotUsd;
   const authority = loadOrCreateAuthority();
   const solBal = await ensureSolBalance(connection, authority.publicKey, 0.25);
   if (solBal < 0.05) {
@@ -96,16 +101,30 @@ export async function rollStrikeLadder(durationSec: number = 900): Promise<{
       try {
         const snap = await fetchPoolSnapshot(program, rung.marketId);
         if (!snap.resolved && nowSec >= snap.resolutionTime) {
-          const winningOutcome = feed.spotUsd >= rung.strikeUsd;
+          const winningOutcome = resolveSpotUsd >= rung.strikeUsd;
           const payload = JSON.stringify({
             marketId: rung.marketId,
             strikeUsd: rung.strikeUsd,
-            finalSpotUsd: feed.spotUsd,
-            dexPairUrl: feed.dexPairUrl,
+            finalSpotUsd: resolveSpotUsd,
+            oracleSource: pythOracle ? 'pyth-solana-devnet' : 'dexscreener-fallback',
+            oracleFeed: pythOracle ? pythOracle.feedAccount : feed.dexPairUrl,
+            slot: pythOracle?.slot,
             timestamp: nowSec,
           });
           const attestationSha256 = crypto.createHash('sha256').update(payload).digest('hex');
-          const { resolveTx, recycleTx } = await resolveAndRecyclePool(program, authority, snap, winningOutcome);
+          const memoIx = buildResolutionMemoIx(authority.publicKey, {
+            protocol: 'fluiq',
+            marketId: rung.marketId,
+            strikeUsd: rung.strikeUsd,
+            oracleSource: pythOracle ? 'pyth-solana-devnet' : 'dexscreener-fallback',
+            oracleFeed: pythOracle ? PYTH_SOL_USD_DEVNET.toBase58() : 'dexscreener',
+            finalSpotUsd: resolveSpotUsd,
+            confidenceUsd: pythOracle?.confidenceUsd,
+            slot: pythOracle?.slot,
+            winningOutcome: winningOutcome ? 'YES' : 'NO',
+            sha256: attestationSha256.slice(0, 16),
+          });
+          const { resolveTx, recycleTx } = await resolveAndRecyclePool(program, authority, snap, winningOutcome, memoIx);
           recentResolutions.unshift({
             marketId: rung.marketId,
             strikeUsd: rung.strikeUsd,
@@ -165,7 +184,10 @@ export async function rollStrikeLadder(durationSec: number = 900): Promise<{
 
 export async function getLiveLadderView() {
   const connection = new Connection(DEFAULT_DEVNET_RPC, 'confirmed');
-  const feed = await fetchLiveAssetFeed('SOL');
+  const [feed, pythOracle] = await Promise.all([
+    fetchLiveAssetFeed('SOL'),
+    fetchPythSolPrice(connection),
+  ]);
   const state = loadLadderState();
   let authorityPubkey = state?.authority || '';
   let readSigner: Keypair;
@@ -230,6 +252,7 @@ export async function getLiveLadderView() {
   return {
     rpc: DEFAULT_DEVNET_RPC,
     feed,
+    pythOracle,
     collateralMint: state?.collateralMint || process.env.NEXT_PUBLIC_FUSD_MINT || null,
     authority: authorityPubkey || '',
     perpOverlay: {

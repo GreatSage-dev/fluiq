@@ -6,6 +6,7 @@ import {
   SystemProgram,
   SYSVAR_RENT_PUBKEY,
   Transaction,
+  TransactionInstruction,
 } from '@solana/web3.js';
 import {
   ACCOUNT_SIZE,
@@ -435,56 +436,108 @@ export async function resolveAndRecyclePool(
   authority: Keypair,
   snap: PoolSnapshot,
   winningOutcome: boolean,
+  memoIx?: TransactionInstruction,
 ): Promise<{ resolveTx: string; recycleTx?: string }> {
   const conn = program.provider.connection;
   const marketPda = new PublicKey(snap.marketPda);
   const poolPda = new PublicKey(snap.poolPda);
-  const resolveTx = await program.methods
+  const resolveBuilder = program.methods
     .resolveMarket(winningOutcome)
     .accounts({
       authority: authority.publicKey,
       market: marketPda,
-    })
-    .signers([authority])
-    .rpc();
+    });
+  if (memoIx) resolveBuilder.postInstructions([memoIx]);
+  const resolveTx = await resolveBuilder.signers([authority]).rpc();
 
-  const [lpMintPda] = deriveLpMintPda(poolPda);
-  const authorityLp = getAssociatedTokenAddressSync(lpMintPda, authority.publicKey, false, TOKEN_PROGRAM_ID);
-  const lpInfo = await conn.getAccountInfo(authorityLp);
-  if (!lpInfo) return { resolveTx };
-  const lpBal = unpackAccount(authorityLp, lpInfo, TOKEN_PROGRAM_ID).amount;
-  if (lpBal <= 0n) return { resolveTx };
+  try {
+    const [lpMintPda] = deriveLpMintPda(poolPda);
+    const authorityLp = getAssociatedTokenAddressSync(lpMintPda, authority.publicKey, false, TOKEN_PROGRAM_ID);
+    const lpInfo = await conn.getAccountInfo(authorityLp);
+    if (!lpInfo) return { resolveTx };
+    const lpBal = unpackAccount(authorityLp, lpInfo, TOKEN_PROGRAM_ID).amount;
+    if (lpBal <= 0n) return { resolveTx };
 
+    const collateralMint = new PublicKey(snap.collateralMint);
+    const colProg = new PublicKey(snap.collateralTokenProgram);
+    const providerCollateral = getAssociatedTokenAddressSync(collateralMint, authority.publicKey, false, colProg);
+    const providerYes = getAssociatedTokenAddressSync(new PublicKey(snap.yesMint), authority.publicKey, false, TOKEN_PROGRAM_ID);
+    const providerNo = getAssociatedTokenAddressSync(new PublicKey(snap.noMint), authority.publicKey, false, TOKEN_PROGRAM_ID);
+
+    const recycleTx = await program.methods
+      .removeLiquidity(new BN(lpBal.toString()))
+      .accounts({
+        provider: authority.publicKey,
+        market: marketPda,
+        pool: poolPda,
+        lpMint: lpMintPda,
+        yesReserve: new PublicKey(snap.yesReserve),
+        noReserve: new PublicKey(snap.noReserve),
+        collateralReserve: new PublicKey(snap.collateralReserve),
+        collateralMint,
+        providerLp: authorityLp,
+        providerCollateral,
+        providerYes,
+        providerNo,
+        tokenProgram: TOKEN_PROGRAM_ID,
+        collateralTokenProgram: colProg,
+      })
+      .preInstructions([
+        createAssociatedTokenAccountIdempotentInstruction(authority.publicKey, providerYes, authority.publicKey, new PublicKey(snap.yesMint)),
+        createAssociatedTokenAccountIdempotentInstruction(authority.publicKey, providerNo, authority.publicKey, new PublicKey(snap.noMint)),
+      ])
+      .signers([authority])
+      .rpc();
+
+    return { resolveTx, recycleTx };
+  } catch {
+    return { resolveTx };
+  }
+}
+
+export async function buildRedeemWinningTx(
+  program: Program,
+  user: PublicKey,
+  snap: PoolSnapshot,
+): Promise<Transaction> {
+  const marketPda = new PublicKey(snap.marketPda);
+  const poolPda = new PublicKey(snap.poolPda);
   const collateralMint = new PublicKey(snap.collateralMint);
   const colProg = new PublicKey(snap.collateralTokenProgram);
-  const providerCollateral = getAssociatedTokenAddressSync(collateralMint, authority.publicKey, false, colProg);
-  const providerYes = getAssociatedTokenAddressSync(new PublicKey(snap.yesMint), authority.publicKey, false, TOKEN_PROGRAM_ID);
-  const providerNo = getAssociatedTokenAddressSync(new PublicKey(snap.noMint), authority.publicKey, false, TOKEN_PROGRAM_ID);
+  const yesMint = new PublicKey(snap.yesMint);
+  const noMint = new PublicKey(snap.noMint);
 
-  const recycleTx = await program.methods
-    .removeLiquidity(new BN(lpBal.toString()))
+  const userCollateral = getAssociatedTokenAddressSync(collateralMint, user, false, colProg);
+  const userYes = getAssociatedTokenAddressSync(yesMint, user, false, TOKEN_PROGRAM_ID);
+  const userNo = getAssociatedTokenAddressSync(noMint, user, false, TOKEN_PROGRAM_ID);
+
+  const tx = new Transaction();
+  tx.add(
+    createAssociatedTokenAccountIdempotentInstruction(user, userCollateral, user, collateralMint, colProg),
+    createAssociatedTokenAccountIdempotentInstruction(user, userYes, user, yesMint, TOKEN_PROGRAM_ID),
+    createAssociatedTokenAccountIdempotentInstruction(user, userNo, user, noMint, TOKEN_PROGRAM_ID),
+  );
+
+  const redeemIx = await program.methods
+    .redeem()
     .accounts({
-      provider: authority.publicKey,
+      user,
       market: marketPda,
       pool: poolPda,
-      lpMint: lpMintPda,
+      collateralReserve: new PublicKey(snap.collateralReserve),
       yesReserve: new PublicKey(snap.yesReserve),
       noReserve: new PublicKey(snap.noReserve),
-      collateralReserve: new PublicKey(snap.collateralReserve),
+      yesMint,
+      noMint,
+      userYes,
+      userNo,
+      userCollateral,
       collateralMint,
-      providerLp: authorityLp,
-      providerCollateral,
-      providerYes,
-      providerNo,
       tokenProgram: TOKEN_PROGRAM_ID,
       collateralTokenProgram: colProg,
     })
-    .preInstructions([
-      createAssociatedTokenAccountIdempotentInstruction(authority.publicKey, providerYes, authority.publicKey, new PublicKey(snap.yesMint)),
-      createAssociatedTokenAccountIdempotentInstruction(authority.publicKey, providerNo, authority.publicKey, new PublicKey(snap.noMint)),
-    ])
-    .signers([authority])
-    .rpc();
+    .instruction();
 
-  return { resolveTx, recycleTx };
+  tx.add(redeemIx);
+  return tx;
 }

@@ -7,6 +7,8 @@ import { POST as faucetPost } from '../src/app/api/faucet/route';
 import { POST as judgeTradePost } from '../src/app/api/judge/trade/route';
 import { POST as keeperRollPost } from '../src/app/api/keeper/roll/route';
 import { loadOrCreateAuthority } from '../src/core/devnetAuthority';
+import { buildResolutionMemoIx, decodePythPriceUpdateV2, SPL_MEMO_PROGRAM_ID } from '../src/core/pythOnChain';
+import { Keypair } from '@solana/web3.js';
 
 describe('Second-Pass Staff-Engineer Audit Regression Suite', () => {
   it('S-2: malformed JSON bodies return 400 cleanly instead of 500', async () => {
@@ -128,5 +130,33 @@ describe('Second-Pass Staff-Engineer Audit Regression Suite', () => {
       body: JSON.stringify({ action: 'cashout', marketId: 306, side: 'yes', sharesToExit: 'abc' }),
     });
     assert.equal((await judgeTradePost(badCashout)).status, 422);
+  });
+
+  it('O-1: decodePythPriceUpdateV2 parses 134-byte PriceUpdateV2 buffer and builds SPL Memo attestation', () => {
+    const buf = Buffer.alloc(134);
+    buf.writeBigInt64LE(5996001624n, 73);
+    buf.writeBigUInt64LE(1000624n, 81);
+    buf.writeInt32LE(-8, 89);
+    buf.writeBigInt64LE(1796737915n, 93);
+    const parsed = decodePythPriceUpdateV2(buf, 530843512);
+    assert.equal(parsed.priceUsd, 59.96);
+    assert.equal(parsed.confidenceUsd, 0.01);
+    assert.equal(parsed.slot, 530843512);
+
+    const signer = Keypair.generate().publicKey;
+    const ix = buildResolutionMemoIx(signer, {
+      protocol: 'fluiq',
+      marketId: 310,
+      strikeUsd: 58.0,
+      oracleSource: 'pyth-solana-devnet',
+      oracleFeed: '7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE',
+      finalSpotUsd: parsed.priceUsd,
+      confidenceUsd: parsed.confidenceUsd,
+      slot: parsed.slot,
+      winningOutcome: 'YES',
+      sha256: 'deadbeef12345678',
+    });
+    assert.ok(ix.programId.equals(SPL_MEMO_PROGRAM_ID));
+    assert.ok(ix.data.toString('utf8').includes('"pyth-solana-devnet"'));
   });
 });

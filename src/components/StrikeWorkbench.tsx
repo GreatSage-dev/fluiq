@@ -53,6 +53,13 @@ export interface LadderViewPayload {
     fetchedAt: string;
     fromCache: boolean;
   };
+  pythOracle?: {
+    feedAccount: string;
+    priceUsd: number;
+    confidenceUsd: number;
+    slot: number;
+    publishedAtIso: string;
+  } | null;
   collateralMint: string | null;
   authority: string;
   perpOverlay: {
@@ -1028,6 +1035,14 @@ export function StrikeWorkbench({ initialData }: { initialData: LadderViewPayloa
                         <span>Program ID</span>
                         <span style={{ color: 'var(--ink)', fontWeight: 500 }}>EvWE8LG...75yV</span>
                       </div>
+                      {data.pythOracle && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--ink-secondary)' }}>
+                          <span>On-chain Pyth SOL/USD</span>
+                          <span style={{ color: 'var(--ink)', fontWeight: 500 }}>
+                            ${data.pythOracle.priceUsd.toFixed(2)} ± ${data.pythOracle.confidenceUsd.toFixed(2)}
+                          </span>
+                        </div>
+                      )}
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                         <button
                           type="button"
