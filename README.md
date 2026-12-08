@@ -1,14 +1,17 @@
 # Fluiq
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-black)](./package.json)
+[![License: MIT](https://img.shields.io/badge/License-MIT-black)](./LICENSE)
+[![Live App](https://img.shields.io/badge/Live_App-usefluiq.vercel.app-161717)](https://usefluiq.vercel.app/trade)
 [![Tests: 27/27 Passing](https://img.shields.io/badge/Tests-27%2F27_passing-0D8259)](./tests/pmAmmMath.test.ts)
 [![Program: PREDICT pm--AMM Devnet](https://img.shields.io/badge/Solana_Devnet-EvWE8LG...75yV-463ADD)](https://solscan.io/account/EvWE8LGzzyZRDASKLnLBy9qZRuL8iaJYiPf2mRZh75yV?cluster=devnet)
 
+**Live App:** https://usefluiq.vercel.app · **Trading App (Zero-Wallet Demo Ready):** https://usefluiq.vercel.app/trade
+
 **Trade 20x directional moves on Solana with zero mid-trade liquidation wicks, zero borrow-fee creep, and 1-click early cash-out.**
 
-Solana perpetual futures traders routinely get wiped out by brief liquidation wicks, continuous pool borrow fees that pull liquidation prices toward spot, and stop-losses that fail ahead of liquidations during congestion.
+Example: SOL dips `-4.8%` for 90 seconds then rebounds `+3%`. A 20x perp is liquidated at `-100%` during the dip; a Fluiq strike stays open (`Liquidation risk: None`, `$0.00` borrow fee) and cashes out green before expiry.
 
-Fluiq converts rolling **PREDICT `pm-AMM`** Gaussian binary pools (`EvWE8LGzzyZRDASKLnLBy9qZRuL8iaJYiPf2mRZh75yV`) into a live 2D price-target strike grid. Every position carries capped risk (`Liquidation risk: None`, `$0.00` borrow fee), 1-click atomic mid-round cash-out (`swap` + `sell_outcome_tokens`), a live Pro-Rata Solvency Guard, and a shareable opposite-side link.
+Fluiq turns rolling **PREDICT `pm-AMM`** Gaussian binary pools (`EvWE8LGzzyZRDASKLnLBy9qZRuL8iaJYiPf2mRZh75yV`) into a live 2D price-target strike grid with 1-click atomic entry, 1-click atomic early cash-out, a Pro-Rata Solvency Guard, and shareable opposite-side links.
 
 ```
 [DexScreener Live SOL Feed] ──► [Black-Scholes Digital Strike Pricer]
@@ -19,6 +22,12 @@ Fluiq converts rolling **PREDICT `pm-AMM`** Gaussian binary pools (`EvWE8LGzzyZR
                                               ▼
   [1-Click Cash-Out: swap + sell_outcome_tokens] ──► [Instant USD Payout + 2x LP Fees]
 ```
+
+## Why PREDICT `pm-AMM` (Not CLOB / CPMM / Parimutuel)
+
+- **Uniform LVR across 2D strikes:** `xy=k` CPMMs bleed liquidity when odds move away from `50/50` (`5%`–`15%` OTM 20x strikes suffer steep slippage). PREDICT's Gaussian `pm-AMM` invariant keeps LP loss-versus-rebalancing uniform across probabilities.
+- **No orderbook fragmentation:** A 4-strike SOL ladder (`#306`–`#309`, 7-day Devnet rounds) stays continuously tradable from a single pool per strike with zero resting market-maker quotes needed.
+- **Instant early cash-out + 2x LP fees:** Parimutuel pools lock capital until expiry. Fluiq solves the Gaussian split `k` so `swap(k) + sell_outcome_tokens` pays USD back mid-round in one Solana transaction while earning LPs a second fee.
 
 ## Technical Architecture
 
@@ -44,7 +53,7 @@ Fluiq converts rolling **PREDICT `pm-AMM`** Gaussian binary pools (`EvWE8LGzzyZR
 
 | Component | Status | Notes |
 | :--- | :--- | :--- |
-| Atomic 1-click entry (`buy_outcome_tokens` + `swap`) & early cash-out (`swap` + `sell_outcome_tokens`) | **Implemented (Live Devnet)** | Verified on `EvWE8LGzzyZRDASKLnLBy9qZRuL8iaJYiPf2mRZh75yV` across 5 pools (`#297`, `#302`–`#305`). |
+| Atomic 1-click entry (`buy_outcome_tokens` + `swap`) & early cash-out (`swap` + `sell_outcome_tokens`) | **Implemented (Live Devnet)** | Verified on `EvWE8LGzzyZRDASKLnLBy9qZRuL8iaJYiPf2mRZh75yV` across live pools (`#297`, `#302`–`#305`, active 7-day ladder `#306`–`#309`). |
 | 2D SOL Strike Grid, 20x Perp Liquidation Overlay, Flash-Wick Replay, Fade-Me Links | **Implemented** | Dedicated `/trade` app + landing overview `/`. |
 | Pro-Rata Solvency Governor & `>= $250k` DEX Liquidity Guard | **Implemented** | `27/27` deterministic unit & API boundary tests (`npm run verify`). |
 | Market Resolution (`resolve_market.rs`) | **Attested Authority (Devnet)** | `EwanSpark/pmAMM` `resolve_market.rs` checks `market.authority` without an on-chain oracle CPI. Fluiq hashes each DexScreener snapshot (`attestationSha256`) on resolution; on-chain Pyth/Switchboard CPI resolver is planned for Mainnet. |
