@@ -1,0 +1,117 @@
+{
+  "generatedAt": "2026-12-08T07:12:25.251Z",
+  "durationMs": 62971,
+  "programId": "EvWE8LGzzyZRDASKLnLBy9qZRuL8iaJYiPf2mRZh75yV",
+  "collateralMint": "DeemMBpjJj3YCRxiZf8ZSTeoxTSvVrjberUVefRsTzUt",
+  "uniqueTraderWallets": 3,
+  "marketsTraded": [
+    302,
+    303,
+    304,
+    305
+  ],
+  "totalAtomicTransactions": 9,
+  "totalVolumeUsd": 98.02,
+  "totalLpFeesUsd": 0.9831,
+  "trades": [
+    {
+      "wallet": "4CDCDYhpERsND5SwcPD1kLrDW6aXEk9ceyv1nfxsXazj",
+      "marketId": 302,
+      "action": "atomic_entry",
+      "side": "yes",
+      "volumeUsd": 12,
+      "lpFeeUsd": 0.12,
+      "solvencyAfter": 2.0035,
+      "tx": "5mLzmgBX3xbhrv3AzgoNFsTG7zJAALYDj4qPZjadQbXjMqfVYUvRxBK452MXU9tp5vWxFPrzp6vcj7dwTBWrct42",
+      "explorerUrl": "https://solscan.io/tx/5mLzmgBX3xbhrv3AzgoNFsTG7zJAALYDj4qPZjadQbXjMqfVYUvRxBK452MXU9tp5vWxFPrzp6vcj7dwTBWrct42?cluster=devnet"
+    },
+    {
+      "wallet": "4CDCDYhpERsND5SwcPD1kLrDW6aXEk9ceyv1nfxsXazj",
+      "marketId": 302,
+      "action": "atomic_cashout",
+      "side": "yes",
+      "volumeUsd": 6.5907,
+      "lpFeeUsd": 0.0666,
+      "solvencyAfter": 2.85,
+      "tx": "2KN3EhPfGVu6uHttCDtPex7eTh7uyXtHNoiFiSKHgi9QWCwnk1abw5jyL15x7FxdvPNzhramrf4we4ZNU5Zh2F51",
+      "explorerUrl": "https://solscan.io/tx/2KN3EhPfGVu6uHttCDtPex7eTh7uyXtHNoiFiSKHgi9QWCwnk1abw5jyL15x7FxdvPNzhramrf4we4ZNU5Zh2F51?cluster=devnet"
+    },
+    {
+      "wallet": "7iwuAqSBxs2Qm3UmZtwAQE1oFn6qw3rmQoffCuCxuVC3",
+      "marketId": 302,
+      "action": "atomic_entry",
+      "side": "no",
+      "volumeUsd": 15,
+      "lpFeeUsd": 0.15,
+      "solvencyAfter": 3.1174,
+      "tx": "4DE16hyuokTqpq7TrtMfVPui1ihoBEAuVCrkVJfyoemQmjoAhpK5qoCo2LEgTczShErjZG9BGdrEn4HosxpE4oYb",
+      "explorerUrl": "https://solscan.io/tx/4DE16hyuokTqpq7TrtMfVPui1ihoBEAuVCrkVJfyoemQmjoAhpK5qoCo2LEgTczShErjZG9BGdrEn4HosxpE4oYb?cluster=devnet"
+    },
+    {
+      "wallet": "7iwuAqSBxs2Qm3UmZtwAQE1oFn6qw3rmQoffCuCxuVC3",
+      "marketId": 303,
+      "action": "atomic_entry",
+      "side": "yes",
+      "volumeUsd": 18,
+      "lpFeeUsd": 0.18,
+      "solvencyAfter": 3.5659,
+      "tx": "aCDVmgxhPJ3mjiReG6cW4e9JpqHZC3cuennFrdEZDp7g6Hc414kRCi5tdNZxYNBMT8yi1vus3jv5xXuXoTuEqnK",
+      "explorerUrl": "https://solscan.io/tx/aCDVmgxhPJ3mjiReG6cW4e9JpqHZC3cuennFrdEZDp7g6Hc414kRCi5tdNZxYNBMT8yi1vus3jv5xXuXoTuEqnK?cluster=devnet"
+    },
+    {
+      "wallet": "7iwuAqSBxs2Qm3UmZtwAQE1oFn6qw3rmQoffCuCxuVC3",
+      "marketId": 303,
+      "action": "atomic_cashout",
+      "side": "yes",
+      "volumeUsd": 9.521,
+      "lpFeeUsd": 0.0962,
+      "solvencyAfter": 6.7089,
+      "tx": "6ZwMVYiVnw8ezW72ypVJKgFPNYBN7xKXKjzQ2LnJva9uujwqysmqavSGdE7Qd1eEjrTCpnU8AKyC87pfq6eViGK",
+      "explorerUrl": "https://solscan.io/tx/6ZwMVYiVnw8ezW72ypVJKgFPNYBN7xKXKjzQ2LnJva9uujwqysmqavSGdE7Qd1eEjrTCpnU8AKyC87pfq6eViGK?cluster=devnet"
+    },
+    {
+      "wallet": "7xCbyaV939AoinntqnKcyxXoZUs1N2hQTLGmfLxpVtFj",
+      "marketId": 304,
+      "action": "atomic_entry",
+      "side": "no",
+      "volumeUsd": 14,
+      "lpFeeUsd": 0.14,
+      "solvencyAfter": 4.3897,
+      "tx": "4Bwjopx9Qdh6Qk65xzX2B2aLoBYKeX1GipsNLyrxsttuvhTSd91UewA2ufVXJ2wWbqcsALtf2ggyeTKQVpMtrTZ",
+      "explorerUrl": "https://solscan.io/tx/4Bwjopx9Qdh6Qk65xzX2B2aLoBYKeX1GipsNLyrxsttuvhTSd91UewA2ufVXJ2wWbqcsALtf2ggyeTKQVpMtrTZ?cluster=devnet"
+    },
+    {
+      "wallet": "7xCbyaV939AoinntqnKcyxXoZUs1N2hQTLGmfLxpVtFj",
+      "marketId": 304,
+      "action": "atomic_cashout",
+      "side": "no",
+      "volumeUsd": 7.3005,
+      "lpFeeUsd": 0.0737,
+      "solvencyAfter": 8.3653,
+      "tx": "tdocgwaUhKSuiegQu9iTeCf3mxdAXpAc1Cx7sez5UnYkXAW31QSnqVBbpFk93GfTzN7xSanMamB1jJFDHNYmqBQ",
+      "explorerUrl": "https://solscan.io/tx/tdocgwaUhKSuiegQu9iTeCf3mxdAXpAc1Cx7sez5UnYkXAW31QSnqVBbpFk93GfTzN7xSanMamB1jJFDHNYmqBQ?cluster=devnet"
+    },
+    {
+      "wallet": "7xCbyaV939AoinntqnKcyxXoZUs1N2hQTLGmfLxpVtFj",
+      "marketId": 305,
+      "action": "atomic_entry",
+      "side": "no",
+      "volumeUsd": 10,
+      "lpFeeUsd": 0.1,
+      "solvencyAfter": 2.7419,
+      "tx": "4UPyBgjJQcXzZJBTmFeSRe6X9vjq8ZmG1c545t8dkPKkWQZ52MF8s1ghRs2aaH1cxfmskmrZ3cAfmJfkt8h5Zdig",
+      "explorerUrl": "https://solscan.io/tx/4UPyBgjJQcXzZJBTmFeSRe6X9vjq8ZmG1c545t8dkPKkWQZ52MF8s1ghRs2aaH1cxfmskmrZ3cAfmJfkt8h5Zdig?cluster=devnet"
+    },
+    {
+      "wallet": "7xCbyaV939AoinntqnKcyxXoZUs1N2hQTLGmfLxpVtFj",
+      "marketId": 305,
+      "action": "atomic_cashout",
+      "side": "no",
+      "volumeUsd": 5.6044,
+      "lpFeeUsd": 0.0566,
+      "solvencyAfter": 5.285,
+      "tx": "2K3vDtCMwKcQ8NbhCGUcZA9i71nGAS3HVtXJynycmhm2picG7SuJjBHWhDcnsAG1WY7pFabKeXctfePdmt2e9CxW",
+      "explorerUrl": "https://solscan.io/tx/2K3vDtCMwKcQ8NbhCGUcZA9i71nGAS3HVtXJynycmhm2picG7SuJjBHWhDcnsAG1WY7pFabKeXctfePdmt2e9CxW?cluster=devnet"
+    }
+  ]
+}
