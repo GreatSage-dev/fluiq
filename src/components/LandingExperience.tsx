@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { FluiqLockup, FluiqMark } from './FluiqLogo';
-import { LadderViewPayload, StrikeWorkbench } from './StrikeWorkbench';
+import type { LadderViewPayload } from './StrikeWorkbench';
 
 interface SpikeReceipt {
   marketId: number;
@@ -19,34 +19,34 @@ interface SpikeReceipt {
 }
 
 const ORBIT_CARDS = [
-  { title: 'Flash liquidation wick', metric: '-100% on -4.6% dip', dx: -285, dy: -108 },
-  { title: 'Continuous borrow creep', metric: 'Liq price drifts hourly', dx: 285, dy: -108 },
-  { title: 'Non-FIFO stop failure', metric: 'Liquidated ahead of stop', dx: -325, dy: 6 },
-  { title: 'ADL profit haircut', metric: 'Winners trimmed in squeezes', dx: 325, dy: 6 },
-  { title: 'CPMM expiry LVR bleed', metric: 'LPs arbitraged at T -> 0', dx: -265, dy: 116 },
-  { title: 'Binary expiry cliff', metric: 'No mid-round exit path', dx: 265, dy: 116 },
+  { title: 'Sudden liquidation wicks', metric: 'Wiped out on a -4.6% dip', dx: -285, dy: -108 },
+  { title: 'Hourly borrow fees', metric: 'Eats margin while price is flat', dx: 285, dy: -108 },
+  { title: 'Missed stop-losses', metric: 'Liquidated before your stop fills', dx: -325, dy: 6 },
+  { title: 'Auto-deleveraging cuts', metric: 'Winning trades trimmed in rallies', dx: 325, dy: 6 },
+  { title: 'Pool expiry bleed', metric: 'Standard AMMs lose near expiry', dx: -265, dy: 116 },
+  { title: 'Locked until expiry', metric: 'No way to take profit early', dx: 265, dy: 116 },
 ];
 
 const FAQ_ITEMS = [
   {
-    q: 'Why trade a Fluiq strike pool instead of adding cross-margin on a linear perp?',
-    a: 'Linear perps remain path-dependent: a 30-second oracle wick or continuous borrow-fee drag can liquidate an entire leveraged position before spot moves in your direction. Fluiq caps maximum loss strictly to your ticket stake, charges zero ongoing borrow fees, and cannot liquidate you mid-round regardless of wick depth.',
+    q: 'Why use Fluiq instead of a standard 20x perpetual trade?',
+    a: 'A standard 20x perp can liquidate your entire position on a brief 5% dip even when price recovers minutes later. On Fluiq, your maximum loss is capped at the amount you stake, you pay zero ongoing borrow fees, and you can never be liquidated mid-trade.',
   },
   {
-    q: 'How does 1-click mid-round cash-out work before the round expires?',
-    a: 'Every exit solves the pm-AMM Gaussian invariant for the exact split k where swapping k held shares into the opposite outcome yields (held - k) matched YES+NO pairs, then executes swap + sell_outcome_tokens atomically in one Solana transaction. You receive collateral immediately before resolution, and LPs earn a second fee.',
+    q: 'Can I take profit early before the timer ends?',
+    a: 'Yes. Every Fluiq strike pool runs on PREDICT pm-AMM with continuous two-way liquidity. Click Cash Out Early anytime before expiry to swap and merge your shares back into USD in one Solana transaction.',
   },
   {
-    q: 'Why does Fluiq deploy Static pm-AMM pools (is_dynamic = false) instead of Dynamic L_t?',
-    a: 'In EwanSpark/pmAMM remove_liquidity.rs:95, LP tokens are locked until market.resolved == true (LpLockedUntilResolution). Enabling Dynamic L_t decay without continuous LP withdrawal leaks time-decay value to the first trader. Static Gaussian pools paired with our Pro-Rata Solvency Governor keep LPs and winning payouts protected.',
+    q: 'How does Fluiq keep liquidity providers safe near expiry?',
+    a: 'Standard constant-product pools lose heavily when binary odds approach 0 or 1. Fluiq uses PREDICT Static Gaussian pm-AMM pools paired with a live pool-backing check so trades stay smooth and payouts stay fully backed.',
   },
   {
-    q: 'How does the Two-Stroke Pro-Rata Solvency Governor protect winning payouts?',
-    a: 'Because pm-AMM redeem.rs falls back to pro-rata payout if circulating winning shares exceed collateral_reserve, Fluiq computes projected solvencyRatio = collateral / max(yes_circ, no_circ) before every trade and blocks orders below 98% solvency or $250k underlying DEX liquidity.',
+    q: 'Can I invite someone to take the opposite side of my trade?',
+    a: 'Yes. Every trade generates a shareable link pre-loaded with the opposite side of your exact price target, letting another trader fade your position in one click.',
   },
   {
-    q: 'Can judges test real Solana Devnet transactions without installing a browser wallet?',
-    a: 'Yes. Both the live workbench above and /judge include a pre-funded Judge Burner mode that executes real buy_outcome_tokens, swap, and sell_outcome_tokens transactions on EvWE8LGzzyZRDASKLnLBy9qZRuL8iaJYiPf2mRZh75yV and returns clickable Solscan Devnet links.',
+    q: 'Do I need to configure a wallet before trying Fluiq?',
+    a: 'No. Open the trading app to try live Solana Devnet trades immediately with an instant wallet, or connect Phantom or Solflare and claim $500 in free test USD in one click.',
   },
 ];
 
@@ -66,8 +66,7 @@ export function LandingExperience({
     let ticking = false;
     const update = () => {
       ticking = false;
-      const y = window.scrollY;
-      setScrolled(y > 52);
+      setScrolled(window.scrollY > 52);
 
       if (trackRef.current) {
         const rect = trackRef.current.getBoundingClientRect();
@@ -87,7 +86,6 @@ export function LandingExperience({
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  // Deterministic dotted hemisphere points for the Clarasight horizon globe
   const globeDots = useMemo(() => {
     const pts: Array<{ cx: number; cy: number; r: number; op: number }> = [];
     const cx0 = 460;
@@ -117,7 +115,7 @@ export function LandingExperience({
 
   return (
     <div>
-      {/* Clarasight Morphing Header: Transparent over deep indigo sky -> floating frosted pill on scroll */}
+      {/* Morphing Header: transparent over hero -> floating frosted pill on scroll */}
       <div className="site-header-wrap">
         <header className="site-header" data-scrolled={scrolled}>
           <Link href="/" aria-label="Fluiq home">
@@ -125,14 +123,14 @@ export function LandingExperience({
           </Link>
 
           <nav className="nav-links" aria-label="Primary">
-            <a href="#workbench" className="nav-link">
-              Strike Grid
-            </a>
             <a href="#how-it-works" className="nav-link">
-              How It Works
+              How it works
+            </a>
+            <a href="#live-markets" className="nav-link">
+              Live targets
             </a>
             <a href="#devnet-proof" className="nav-link">
-              Devnet Proof
+              On-chain proof
             </a>
             <a href="#faq" className="nav-link">
               FAQ
@@ -140,31 +138,33 @@ export function LandingExperience({
           </nav>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-            <Link href="/judge" className="nav-link" style={{ fontSize: 'var(--text-sm)', fontWeight: 500 }}>
-              Judge Sandbox
-            </Link>
-            <a href="#workbench" className={scrolled ? 'btn-primary' : 'btn-white'} style={{ height: 38, padding: '0 18px' }}>
-              Trade live
+            <a
+              href="/trade"
+              target="_blank"
+              rel="noopener noreferrer"
+              className={scrolled ? 'btn-primary' : 'btn-white'}
+              style={{ height: 38, padding: '0 20px' }}
+            >
+              Launch app
             </a>
           </div>
         </header>
       </div>
 
-      {/* Beat 1: Deep Indigo-to-Lavender Horizon Hero (bleeds to y = 0) */}
+      {/* Beat 1: Deep Indigo-to-Lavender Horizon Hero */}
       <section className="hero-stage">
         <div className="hero-inner">
           <h1 className="hero-h1">Trade 20x moves with zero liquidation wicks</h1>
           <p className="hero-sub">
-            Fluiq turns Solana PREDICT pm-AMM strike pools into capped-risk directional trades with zero borrow fees and 1-click mid-round cash-out.
+            Pick a SOL price target with capped downside, zero hourly borrow fees, and 1-click early cash-out on Solana.
           </p>
           <div>
-            <a href="#workbench" className="btn-white">
-              Launch live strike grid
+            <a href="/trade" target="_blank" rel="noopener noreferrer" className="btn-white">
+              Open trading app
             </a>
           </div>
         </div>
 
-        {/* Dotted Halftone Hemisphere Horizon */}
         <svg viewBox="0 0 920 220" className="hero-globe-svg" aria-hidden="true">
           {globeDots.map((d, idx) => (
             <circle key={idx} cx={d.cx} cy={d.cy} r={d.r} fill="var(--bg)" fillOpacity={d.op} />
@@ -172,26 +172,22 @@ export function LandingExperience({
         </svg>
 
         <div className="trust-row">
-          <span>Built for modern Solana derivatives desks</span>
+          <span>Powered by live Solana infrastructure</span>
           <strong>PREDICT pm-AMM</strong>
           <strong>Solana Devnet</strong>
-          <strong>Token-2022</strong>
           <strong>DexScreener Live</strong>
-          <strong>Solscan Receipts</strong>
+          <strong>Phantom &amp; Solflare</strong>
         </div>
       </section>
 
-      {/* Beat 2: Clarasight Scroll-Convergence Hub Stage */}
+      {/* Beat 2: Clarasight Scroll-Convergence Hub */}
       <section id="how-it-works" className="container">
         <div ref={trackRef} className="converge-track">
           <div className="converge-sticky">
-            <h2
-              className="h2-title"
-              style={{ textAlign: 'center', maxWidth: '28ch', margin: '0 auto' }}
-            >
+            <h2 className="h2-title" style={{ textAlign: 'center', maxWidth: '28ch', margin: '0 auto' }}>
               {convergeProgress < 0.72
-                ? 'Over 80% of Solana perp liquidations wipe out traders on temporary wicks before price rebounds'
-                : 'One Gaussian strike pool turns volatile wicks into capped, cash-out-anytime trades'}
+                ? 'Over 80% of Solana perp liquidations wipe out traders on brief wicks before price recovers'
+                : 'One Gaussian strike pool turns volatile wicks into calm, cash-out-anytime trades'}
             </h2>
 
             <div className="converge-arena">
@@ -220,7 +216,7 @@ export function LandingExperience({
                 );
               })}
 
-              <div className="converge-core" aria-label="Fluiq core engine">
+              <div className="converge-core" aria-label="Fluiq core">
                 <FluiqMark size={34} />
               </div>
             </div>
@@ -228,42 +224,119 @@ export function LandingExperience({
         </div>
       </section>
 
-      {/* Beat 3: Wide Live Interactive Proof Stage (Real Solana Devnet pm-AMM Workbench) */}
-      <section id="workbench" className="section-pad" style={{ paddingTop: 24 }}>
+      {/* Beat 3: Clean Live Markets Preview (Opens /trade in its own tab) */}
+      <section id="live-markets" className="section-pad" style={{ paddingTop: 24 }}>
         <div className="container">
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, marginBottom: 28 }}>
             <div>
-              <h2 className="h2-title">You pick the strike. Fluiq removes the liquidation cliff.</h2>
-              <p style={{ margin: '8px 0 0', color: 'var(--ink-secondary)', maxWidth: '62ch' }}>
-                Every band below is an initialized Static pm-AMM pool on Solana Devnet. Toggle the flash-wick replay to see a 20x linear perp liquidate while Fluiq stays live and ready to cash out.
+              <h2 className="h2-title">You pick the target. Fluiq removes the liquidation cliff.</h2>
+              <p style={{ margin: '8px 0 0', color: 'var(--ink-secondary)', maxWidth: '58ch' }}>
+                Live SOL price targets currently open on Solana Devnet. Click any target to open the full trading app in a new tab.
               </p>
             </div>
-            <Link href="/judge" className="btn-ghost">
-              Open dedicated /judge cockpit
-            </Link>
+            <a href="/trade" target="_blank" rel="noopener noreferrer" className="btn-primary">
+              Launch trading app
+            </a>
           </div>
 
-          <StrikeWorkbench initialData={initialLadder} />
+          {/* Clean 2-Column Live Overview Card */}
+          <div className="bento-two num">
+            <div className="panel-subtle" style={{ padding: 28 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 18 }}>
+                <div>
+                  <div style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-muted)' }}>SOL live spot price</div>
+                  <div style={{ fontSize: '1.85rem', fontWeight: 600 }}>
+                    ${initialLadder.feed.spotUsd.toFixed(2)}
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-muted)' }}>20x Perp liquidation</div>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 600, color: 'var(--crimson)' }}>
+                    ${initialLadder.perpOverlay.long20xLiqUsd.toFixed(2)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="rung-list" style={{ marginTop: 0 }}>
+                {initialLadder.rungs.map((item) => {
+                  const isAbove = item.rung.offsetPct >= 0;
+                  const mult = isAbove ? item.pool.impliedMultipleYes : item.pool.impliedMultipleNo;
+                  const chancePct = Math.round((isAbove ? item.pool.priceYes : item.pool.priceNo) * 100);
+                  return (
+                    <a
+                      key={item.rung.marketId}
+                      href="/trade"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rung-btn"
+                      style={{ background: 'var(--bg)' }}
+                    >
+                      <div style={{ display: 'flex', width: '100%', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                        <span style={{ fontWeight: 600 }}>
+                          SOL {isAbove ? 'above' : 'below'} ${item.rung.strikeUsd.toFixed(2)}
+                        </span>
+                        <span style={{ fontWeight: 600, color: 'var(--accent)' }}>{mult}x</span>
+                      </div>
+                      <div style={{ display: 'flex', width: '100%', justifyContent: 'space-between', fontSize: 'var(--text-sm)', color: 'var(--ink-secondary)' }}>
+                        <span>Pool #{item.rung.marketId}</span>
+                        <span>{chancePct}% implied chance</span>
+                      </div>
+                    </a>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="panel-subtle" style={{ padding: 28, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 20 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 600, letterSpacing: '-0.02em' }}>
+                  Three steps from entry to cash-out
+                </h3>
+                <p style={{ margin: '8px 0 0', color: 'var(--ink-secondary)' }}>
+                  No margin calls, no hourly funding drain, and no waiting for a timer if your move hits early.
+                </p>
+              </div>
+
+              <div className="panel" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14, fontSize: 'var(--text-sm)' }}>
+                <div style={{ paddingBottom: 12, borderBottom: '1px solid var(--border)' }}>
+                  <div style={{ fontWeight: 600, color: 'var(--ink)' }}>1. Pick a price target</div>
+                  <div style={{ color: 'var(--ink-secondary)', marginTop: 2 }}>
+                    Choose a SOL target above or below spot with upfront payout odds.
+                  </div>
+                </div>
+                <div style={{ paddingBottom: 12, borderBottom: '1px solid var(--border)' }}>
+                  <div style={{ fontWeight: 600, color: 'var(--ink)' }}>2. Hold through any wick</div>
+                  <div style={{ color: 'var(--ink-secondary)', marginTop: 2 }}>
+                    Maximum loss is strictly capped at your stake with zero liquidation price.
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontWeight: 600, color: 'var(--ink)' }}>3. Cash out early or share</div>
+                  <div style={{ color: 'var(--ink-secondary)', marginTop: 2 }}>
+                    Exit back into USD in one click anytime, or send a link to fade your side.
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* Beat 4: Clarasight Asymmetric Architectural Bento Grid */}
+      {/* Beat 4: Asymmetric Mechanics Section */}
       <section className="section-pad" style={{ paddingTop: 16 }}>
         <div className="container">
           <div className="bento-two">
             <div className="panel-subtle" style={{ padding: 32 }}>
               <h2 className="h2-title" style={{ fontSize: '1.55rem' }}>
-                Bounded LP risk up to the final minute
+                Built on Paradigm&apos;s Gaussian pm-AMM curve
               </h2>
               <p style={{ margin: '10px 0 24px', color: 'var(--ink-secondary)', maxWidth: '54ch' }}>
-                Constant-product AMMs suffer guaranteed Loss-Versus-Rebalancing as binary outcome tokens pin to 0 or 1 near expiry. Fluiq prices every strike along the Paradigm Gaussian invariant so LVR remains proportional to pool value.
+                Standard AMMs lose liquidity providers money as expiry approaches. Fluiq prices every strike on PREDICT pm-AMM so pool risk stays proportional right up to settlement.
               </p>
-              {/* Clean Visual Gaussian vs CPMM Curve */}
               <div className="panel" style={{ padding: 16 }}>
                 <svg viewBox="0 0 460 150" style={{ width: '100%', height: 'auto', display: 'block' }} role="img" aria-label="Gaussian pm-AMM vs CPMM expiry LVR comparison">
                   <line x1={28} y1={124} x2={440} y2={124} stroke="var(--border-strong)" strokeWidth={1} />
                   <line x1={28} y1={20} x2={28} y2={124} stroke="var(--border-strong)" strokeWidth={1} />
-                  {/* CPMM Unbounded LVR Spike */}
                   <path
                     d="M 32 112 Q 210 106, 320 78 T 432 18"
                     fill="none"
@@ -271,24 +344,23 @@ export function LandingExperience({
                     strokeWidth={2}
                     strokeDasharray="5 3"
                   />
-                  {/* Gaussian pm-AMM Bounded Proportional Curve */}
                   <path
                     d="M 32 112 C 160 108, 300 104, 432 98"
                     fill="none"
                     stroke="var(--accent)"
                     strokeWidth={2.5}
                   />
-                  <text x={300} y={32} fontSize={12} fontWeight={600} fill="var(--crimson)">
-                    xy = k CPMM LVR spike
+                  <text x={290} y={32} fontSize={12} fontWeight={600} fill="var(--crimson)">
+                    Standard AMM expiry loss
                   </text>
                   <text x={265} y={90} fontSize={12} fontWeight={600} fill="var(--accent)">
-                    Gaussian pm-AMM proportional LVR
+                    Gaussian pm-AMM bounded loss
                   </text>
                   <text x={32} y={142} fontSize={12} fill="var(--ink-muted)">
-                    Round open (t = 0)
+                    Round open
                   </text>
-                  <text x={358} y={142} fontSize={12} fill="var(--ink-muted)">
-                    Expiry (t → T)
+                  <text x={368} y={142} fontSize={12} fill="var(--ink-muted)">
+                    Expiry
                   </text>
                 </svg>
               </div>
@@ -297,29 +369,29 @@ export function LandingExperience({
             <div className="panel-subtle" style={{ padding: 32, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 20 }}>
               <div>
                 <h2 className="h2-title" style={{ fontSize: '1.55rem' }}>
-                  Atomic round-trips double LP fee yield
+                  One transaction in. One transaction out.
                 </h2>
                 <p style={{ margin: '10px 0 0', color: 'var(--ink-secondary)' }}>
-                  Because swap.rs charges 0% fee and collects fees in USD collateral on mint and merge, every Fluiq entry and mid-round cash-out generates two separate fee events for LPs while our Two-Stroke Governor blocks pro-rata payout dilution.
+                  Every entry and early cash-out settles atomically on Solana while generating two separate fee events for pool LPs and checking full payout backing before execution.
                 </p>
               </div>
 
               <div className="panel num" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12, fontSize: 'var(--text-sm)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: 10, borderBottom: '1px solid var(--border)' }}>
-                  <span style={{ color: 'var(--ink-secondary)' }}>1-Click Entry TX</span>
-                  <span style={{ fontWeight: 600 }}>buy_outcome_tokens + swap</span>
+                  <span style={{ color: 'var(--ink-secondary)' }}>Atomic entry</span>
+                  <span style={{ fontWeight: 600 }}>Mint + Swap in 1 TX</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: 10, borderBottom: '1px solid var(--border)' }}>
-                  <span style={{ color: 'var(--ink-secondary)' }}>1-Click Cash-Out TX</span>
-                  <span style={{ fontWeight: 600 }}>swap + sell_outcome_tokens</span>
+                  <span style={{ color: 'var(--ink-secondary)' }}>Early cash-out</span>
+                  <span style={{ fontWeight: 600 }}>Swap + Merge in 1 TX</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: 10, borderBottom: '1px solid var(--border)' }}>
-                  <span style={{ color: 'var(--ink-secondary)' }}>Pool Mode (remove_liquidity.rs:95)</span>
-                  <span style={{ fontWeight: 600 }}>Static + Solvency Guard</span>
+                  <span style={{ color: 'var(--ink-secondary)' }}>Pool protection</span>
+                  <span style={{ fontWeight: 600 }}>Live solvency guard</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--ink-secondary)' }}>Counterparty Distribution</span>
-                  <span style={{ fontWeight: 600, color: 'var(--accent)' }}>1-Click Fade-Me URL</span>
+                  <span style={{ color: 'var(--ink-secondary)' }}>Counterparty sharing</span>
+                  <span style={{ fontWeight: 600, color: 'var(--accent)' }}>1-click opposite-side link</span>
                 </div>
               </div>
             </div>
@@ -327,20 +399,20 @@ export function LandingExperience({
         </div>
       </section>
 
-      {/* Beat 5: Clarasight Deep Midnight-Indigo Contrast Slab */}
+      {/* Beat 5: Deep Midnight-Indigo Contrast Slab */}
       <section id="devnet-proof" className="section-pad" style={{ paddingTop: 20 }}>
         <div className="container">
           <div className="dark-slab num">
             <div style={{ maxWidth: '58ch' }}>
               <h2 className="h2-title-on-dark">
-                Proven live on Solana Devnet with deterministic receipts
+                Live on Solana Devnet with verifiable on-chain receipts
               </h2>
               <p style={{ margin: '14px 0 24px', color: 'var(--ink-on-dark-muted)' }}>
-                Zero static mocks. Every pool initialization, atomic directional entry, mid-round cash-out, and collateral recycle executes directly against deployed pm-AMM program EvWE8LGzzyZRDASKLnLBy9qZRuL8iaJYiPf2mRZh75yV.
+                Every pool launch, directional entry, and early cash-out settles directly against deployed PREDICT pm-AMM program EvWE8LGzzyZRDASKLnLBy9qZRuL8iaJYiPf2mRZh75yV.
               </p>
-              <Link href="/judge" className="btn-white">
-                Verify live in /judge sandbox
-              </Link>
+              <a href="/trade" target="_blank" rel="noopener noreferrer" className="btn-white">
+                Open live trading app
+              </a>
             </div>
 
             <div className="dark-stat-grid">
@@ -349,7 +421,7 @@ export function LandingExperience({
                   {spikeReceipt ? `${spikeReceipt.metrics.impliedMultiple}x` : '19.18x'}
                 </div>
                 <div style={{ color: 'var(--ink-on-dark-muted)', fontSize: 'var(--text-sm)', marginTop: 4 }}>
-                  Verified OTM atomic entry multiple on Market #{spikeReceipt?.marketId ?? 297} with zero liquidation threshold
+                  Verified directional entry multiple on Market #{spikeReceipt?.marketId ?? 297} with zero liquidation price
                 </div>
               </div>
 
@@ -358,7 +430,7 @@ export function LandingExperience({
                   {spikeReceipt ? `${(spikeReceipt.metrics.solvencyRatioAfter * 100).toFixed(1)}%` : '211.5%'}
                 </div>
                 <div style={{ color: 'var(--ink-on-dark-muted)', fontSize: 'var(--text-sm)', marginTop: 4 }}>
-                  On-chain collateral solvency ratio after executing atomic mid-round cash-out pre-expiry
+                  Verified pool collateral backing after executing an early mid-round cash-out
                 </div>
               </div>
 
@@ -367,7 +439,7 @@ export function LandingExperience({
                   24 / 24
                 </div>
                 <div style={{ color: 'var(--ink-on-dark-muted)', fontSize: 'var(--text-sm)', marginTop: 4 }}>
-                  Deterministic Gaussian invariant, solvency clamp, and API boundary assertions passing
+                  Automated math, solvency, and API validation checks passing
                 </div>
               </div>
             </div>
@@ -399,7 +471,7 @@ export function LandingExperience({
                   rel="noreferrer"
                   style={{ textDecoration: 'underline' }}
                 >
-                  Atomic Entry TX ({spikeReceipt.transactions.atomicEntry.slice(0, 8)}...)
+                  Entry TX ({spikeReceipt.transactions.atomicEntry.slice(0, 8)}...)
                 </a>
                 <a
                   href={`https://solscan.io/tx/${spikeReceipt.transactions.atomicMidRoundCashOut}?cluster=devnet`}
@@ -407,7 +479,7 @@ export function LandingExperience({
                   rel="noreferrer"
                   style={{ textDecoration: 'underline' }}
                 >
-                  Atomic Cash-Out TX ({spikeReceipt.transactions.atomicMidRoundCashOut.slice(0, 8)}...)
+                  Early Cash-Out TX ({spikeReceipt.transactions.atomicMidRoundCashOut.slice(0, 8)}...)
                 </a>
               </div>
             )}
@@ -415,14 +487,14 @@ export function LandingExperience({
         </div>
       </section>
 
-      {/* Beat 6: Clarasight Sticky-Left / Hairline-Right FAQ Accordion */}
+      {/* Beat 6: FAQ Accordion */}
       <section id="faq" className="section-pad">
         <div className="container">
           <div className="faq-grid">
             <div>
               <h2 className="h2-title">Questions? Answers.</h2>
               <p style={{ margin: '12px 0 0', color: 'var(--ink-secondary)', maxWidth: '36ch' }}>
-                Direct mechanical answers on pricing, mid-round exits, solvency guards, and on-chain settlement.
+                Plain answers on how Fluiq pricing, early cash-outs, and pool backing work.
               </p>
             </div>
 
@@ -455,16 +527,16 @@ export function LandingExperience({
         </div>
       </section>
 
-      {/* Closing CTA + Clarasight Oversized Watermark Footer */}
+      {/* Closing CTA + Oversized Watermark Footer */}
       <section style={{ padding: '56px 0 0', borderTop: '1px solid var(--border)' }}>
         <div className="container" style={{ textAlign: 'center' }}>
           <h2 className="h2-title">Cut liquidation wicks. Keep the upside.</h2>
           <p style={{ margin: '12px auto 28px', color: 'var(--ink-secondary)', maxWidth: '48ch' }}>
-            Execute a real atomic entry and mid-round cash-out on Solana Devnet in under 15 seconds.
+            Open the live Fluiq trading app on Solana Devnet and place a wick-proof trade in seconds.
           </p>
-          <Link href="/judge" className="btn-primary">
-            Open /judge 1-click sandbox
-          </Link>
+          <a href="/trade" target="_blank" rel="noopener noreferrer" className="btn-primary">
+            Open trading app
+          </a>
 
           <footer
             style={{
@@ -487,7 +559,9 @@ export function LandingExperience({
               <span>· Built on PREDICT pm-AMM (Solana Devnet)</span>
             </div>
             <div style={{ display: 'flex', gap: 24 }}>
-              <Link href="/judge">Judge Sandbox</Link>
+              <a href="/trade" target="_blank" rel="noopener noreferrer">
+                Trading App
+              </a>
               <a href="https://github.com/GreatSage-dev/fluiq" target="_blank" rel="noreferrer">
                 GitHub
               </a>

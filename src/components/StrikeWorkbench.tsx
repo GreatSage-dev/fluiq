@@ -74,19 +74,16 @@ export interface LadderViewPayload {
 
 interface BrowserSolanaProvider {
   publicKey?: PublicKey;
-  isPhantom?: boolean;
-  isSolflare?: boolean;
   connect: () => Promise<{ publicKey: PublicKey }>;
   signTransaction: (tx: Transaction) => Promise<Transaction>;
   signAllTransactions?: (txs: Transaction[]) => Promise<Transaction[]>;
 }
 
-interface ExecutionReceipt {
+interface TradeActivity {
   id: string;
-  kind: 'ENTRY' | 'CASHOUT' | 'FAUCET' | 'REFUSAL' | 'ROLL';
-  summary: string;
-  detail: string;
-  tx?: string;
+  kind: 'BUY' | 'CASHOUT' | 'FAUCET' | 'NOTICE';
+  title: string;
+  subtitle: string;
   explorerUrl?: string;
   timestamp: string;
 }
@@ -101,36 +98,35 @@ function getInjectedWallet(): BrowserSolanaProvider | null {
   return w.phantom?.solana || w.solflare || w.solana || null;
 }
 
-export function StrikeWorkbench({
-  initialData,
-  compactJudgeHeader = false,
-}: {
-  initialData: LadderViewPayload;
-  compactJudgeHeader?: boolean;
-}) {
+export function StrikeWorkbench({ initialData }: { initialData: LadderViewPayload }) {
   const [data, setData] = useState<LadderViewPayload>(initialData);
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
   const [side, setSide] = useState<'yes' | 'no'>('yes');
   const [stakeUsd, setStakeUsd] = useState<number>(10);
-  const [execMode, setExecMode] = useState<'judge' | 'wallet'>('judge');
+  const [walletMode, setWalletMode] = useState<'instant' | 'extension'>('instant');
   const [walletPk, setWalletPk] = useState<string | null>(null);
-  const [showPerpLiq, setShowPerpLiq] = useState<boolean>(true);
-  const [wickStress, setWickStress] = useState<boolean>(false);
+  const [showPerpLine, setShowPerpLine] = useState<boolean>(true);
+  const [previewWick, setPreviewWick] = useState<boolean>(false);
+  const [showDetails, setShowDetails] = useState<boolean>(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [copiedFade, setCopiedFade] = useState<boolean>(false);
-  const [fadeBanner, setFadeBanner] = useState<string | null>(null);
-  const [lastJudgeShares, setLastJudgeShares] = useState<{ marketId: number; side: 'yes' | 'no'; shares: number } | null>(null);
-  const [receipts, setReceipts] = useState<ExecutionReceipt[]>([]);
+  const [copiedShare, setCopiedShare] = useState<boolean>(false);
+  const [inviteBanner, setInviteBanner] = useState<string | null>(null);
+  const [openPosition, setOpenPosition] = useState<{
+    marketId: number;
+    strikeUsd: number;
+    side: 'yes' | 'no';
+    shares: number;
+    stakeUsd: number;
+  } | null>(null);
+  const [activity, setActivity] = useState<TradeActivity[]>([]);
 
   const refreshLadder = useCallback(async () => {
     try {
       const res = await fetch('/api/ladder', { cache: 'no-store' });
       const json = await res.json();
-      if (json?.ok && Array.isArray(json.rungs)) {
-        setData(json);
-      }
+      if (json?.ok && Array.isArray(json.rungs)) setData(json);
     } catch {
-      // Keep existing snapshot on transient network hiccup
+      // Keep last live snapshot on transient error
     }
   }, []);
 
@@ -142,8 +138,8 @@ export function StrikeWorkbench({
         if (idx >= 0) setSelectedIdx(idx);
         setSide(parsed.counterSide);
         setStakeUsd(parsed.suggestedStakeUsd);
-        setFadeBanner(
-          `Counterparty invite loaded for Market #${parsed.marketId}: taking ${parsed.counterSide.toUpperCase()} for $${parsed.suggestedStakeUsd.toFixed(2)}`,
+        setInviteBanner(
+          `Opposite-side invite loaded: take ${parsed.counterSide === 'yes' ? 'Above' : 'Below'} target on Market #${parsed.marketId} for $${parsed.suggestedStakeUsd.toFixed(0)}`,
         );
       }
     }
@@ -153,22 +149,19 @@ export function StrikeWorkbench({
     const id = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       void refreshLadder();
-    }, 14_000);
+    }, 15_000);
     return () => clearInterval(id);
   }, [refreshLadder]);
 
   const activeRung = data.rungs[selectedIdx] || data.rungs[0] || null;
 
-  // Auto-align default side when clicking above-spot vs below-spot strike rungs
   const handleSelectRung = (idx: number) => {
     setSelectedIdx(idx);
     const rung = data.rungs[idx];
-    if (rung) {
-      setSide(rung.rung.offsetPct >= 0 ? 'yes' : 'no');
-    }
+    if (rung) setSide(rung.rung.offsetPct >= 0 ? 'yes' : 'no');
   };
 
-  const liveEntryQuote = useMemo(() => {
+  const entryQuote = useMemo(() => {
     if (!activeRung) return null;
     const p = activeRung.pool;
     return quoteEntry(
@@ -181,13 +174,12 @@ export function StrikeWorkbench({
     );
   }, [activeRung, stakeUsd, side]);
 
-  const liveCashOutPreview = useMemo(() => {
-    if (!activeRung || !liveEntryQuote) return null;
+  const earlyExitPreview = useMemo(() => {
+    if (!activeRung || !entryQuote) return null;
     const p = activeRung.pool;
     const Lraw = BigInt(p.liquidityRaw);
     const Ltokens = Number(Lraw / SCALE) / TOKEN_UNIT;
     if (Ltokens <= 0) return null;
-    // Project reserves strictly along the Gaussian invariant curve after a +25% favorable odds shift
     const shiftedProbYes =
       side === 'yes'
         ? Math.min(0.95, p.priceYes + 0.25)
@@ -197,13 +189,13 @@ export function StrikeWorkbench({
       Math.round(yesTokens * TOKEN_UNIT),
       Math.round(noTokens * TOKEN_UNIT),
       Lraw,
-      liveEntryQuote.totalSharesOutRaw,
+      entryQuote.totalSharesOutRaw,
       p.feeBps,
       side === 'yes',
     );
-  }, [activeRung, liveEntryQuote, side]);
+  }, [activeRung, entryQuote, side]);
 
-  // Deterministic 22-candle series anchored strictly to live DexScreener spotUsd + change1hPct
+  // Deterministic 22-candle SOL series anchored to live DexScreener spot
   const candles = useMemo(() => {
     const spot = data.feed.spotUsd || 59.5;
     const start = spot / (1 + (data.feed.change1hPct || 0.6) / 100);
@@ -217,14 +209,12 @@ export function StrikeWorkbench({
       let low = Math.min(prev, close) - spot * (0.0022 + ((i * 7) % 5) * 0.0007);
       let high = Math.max(prev, close) + spot * (0.0022 + ((i * 5) % 4) * 0.0007);
       let wickEvent = false;
-
-      // Flash-wick stress candle at index 14: pierces -5.2% (wiping 20x linear perp) then rebounds to live spot
-      if (wickStress && i === 14) {
+      if (previewWick && i === 14) {
         low = spot * 0.946;
         close = spot * 0.986;
         wickEvent = true;
       }
-      if (wickStress && i === 21) {
+      if (previewWick && i === 21) {
         close = spot * 1.018;
         high = spot * 1.023;
       }
@@ -232,42 +222,38 @@ export function StrikeWorkbench({
       prev = close;
     }
     return out;
-  }, [data.feed.spotUsd, data.feed.change1hPct, wickStress]);
+  }, [data.feed.spotUsd, data.feed.change1hPct, previewWick]);
 
   const chartBounds = useMemo(() => {
     const prices = candles.flatMap((c) => [c.high, c.low]);
     for (const r of data.rungs) prices.push(r.rung.strikeUsd);
-    if (showPerpLiq) prices.push(data.perpOverlay.long20xLiqUsd);
+    if (showPerpLine) prices.push(data.perpOverlay.long20xLiqUsd);
     const minP = Math.min(...prices) * 0.996;
     const maxP = Math.max(...prices) * 1.004;
     return { minP, maxP: Math.max(minP + 0.5, maxP) };
-  }, [candles, data.rungs, data.perpOverlay.long20xLiqUsd, showPerpLiq]);
+  }, [candles, data.rungs, data.perpOverlay.long20xLiqUsd, showPerpLine]);
 
   const priceToY = (p: number) => {
-    const H = 290;
+    const H = 280;
     const pad = 18;
     const ratio = (p - chartBounds.minP) / (chartBounds.maxP - chartBounds.minP);
     return H - pad - Math.max(0, Math.min(1, ratio)) * (H - pad * 2);
   };
 
-  const pushReceipt = (r: Omit<ExecutionReceipt, 'id' | 'timestamp'>) => {
-    setReceipts((prev) => [
-      {
-        ...r,
-        id: `${Date.now()}-${prev.length}`,
-        timestamp: new Date().toLocaleTimeString(),
-      },
-      ...prev.slice(0, 5),
+  const addActivity = (item: Omit<TradeActivity, 'id' | 'timestamp'>) => {
+    setActivity((prev) => [
+      { ...item, id: `${Date.now()}-${prev.length}`, timestamp: new Date().toLocaleTimeString() },
+      ...prev.slice(0, 6),
     ]);
   };
 
   const handleConnectWallet = async () => {
     const provider = getInjectedWallet();
     if (!provider) {
-      pushReceipt({
-        kind: 'REFUSAL',
-        summary: 'No Phantom or Solflare extension detected',
-        detail: 'Use Judge Burner mode for instant 0-extension Devnet execution, or install Phantom/Solflare.',
+      addActivity({
+        kind: 'NOTICE',
+        title: 'No browser wallet found',
+        subtitle: 'Stay on Instant Devnet Wallet to trade immediately, or install Phantom / Solflare.',
       });
       return;
     }
@@ -276,21 +262,20 @@ export function StrikeWorkbench({
       const res = await provider.connect();
       const pk = res?.publicKey?.toBase58() || provider.publicKey?.toBase58() || null;
       setWalletPk(pk);
-      if (pk) setExecMode('wallet');
+      if (pk) setWalletMode('extension');
     } catch (err) {
-      pushReceipt({
-        kind: 'REFUSAL',
-        summary: 'Wallet connection cancelled',
-        detail: err instanceof Error ? err.message : 'User rejected wallet request',
+      addActivity({
+        kind: 'NOTICE',
+        title: 'Wallet connection cancelled',
+        subtitle: err instanceof Error ? err.message : 'Request was dismissed',
       });
     } finally {
       setBusy(null);
     }
   };
 
-  const handleFaucet = async () => {
-    const targetWallet = walletPk;
-    if (!targetWallet) {
+  const handleClaimTestUsd = async () => {
+    if (!walletPk) {
       await handleConnectWallet();
       return;
     }
@@ -299,35 +284,34 @@ export function StrikeWorkbench({
       const res = await fetch('/api/faucet', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ wallet: targetWallet, amountUsd: 500 }),
+        body: JSON.stringify({ wallet: walletPk, amountUsd: 500 }),
       });
       const json = await res.json();
-      if (!res.ok || !json.ok) throw new Error(json.error || 'Faucet request failed');
-      pushReceipt({
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Could not send test USD');
+      addActivity({
         kind: 'FAUCET',
-        summary: `Minted $500.00 fUSD to ${targetWallet.slice(0, 4)}...${targetWallet.slice(-4)}`,
-        detail: `Collateral mint ${json.mint.slice(0, 6)}... on Solana Devnet`,
-        tx: json.tx,
+        title: 'Added $500 test USD to your wallet',
+        subtitle: `Sent to ${walletPk.slice(0, 4)}...${walletPk.slice(-4)} on Solana Devnet`,
         explorerUrl: `https://solscan.io/tx/${json.tx}?cluster=devnet`,
       });
     } catch (err) {
-      pushReceipt({
-        kind: 'REFUSAL',
-        summary: 'Faucet error',
-        detail: err instanceof Error ? err.message : 'Unable to drip Devnet fUSD',
+      addActivity({
+        kind: 'NOTICE',
+        title: 'Test USD request failed',
+        subtitle: err instanceof Error ? err.message : 'Please try again',
       });
     } finally {
       setBusy(null);
     }
   };
 
-  const handleAtomicEntry = async (simulateLowDexLiquidity = false) => {
+  const handlePlaceTrade = async (testSafetyCheck = false) => {
     if (!activeRung) return;
     const marketId = activeRung.rung.marketId;
 
-    if (execMode === 'judge' || simulateLowDexLiquidity) {
+    if (walletMode === 'instant' || testSafetyCheck) {
       try {
-        setBusy(simulateLowDexLiquidity ? 'chaos' : 'enter');
+        setBusy(testSafetyCheck ? 'safety' : 'buy');
         const res = await fetch('/api/judge/trade', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -336,33 +320,38 @@ export function StrikeWorkbench({
             marketId,
             side,
             stakeUsd,
-            simulateLowDexLiquidity,
+            simulateLowDexLiquidity: testSafetyCheck,
           }),
         });
         const json = await res.json();
         if (res.status === 422 && json.refused) {
-          pushReceipt({
-            kind: 'REFUSAL',
-            summary: `Governor Refused [${json.code}]`,
-            detail: json.reason || 'Order blocked by deterministic safety gate',
+          addActivity({
+            kind: 'NOTICE',
+            title: 'Safety guard blocked unsafe order',
+            subtitle: json.reason || 'Pool did not meet minimum liquidity or solvency rules',
           });
           return;
         }
-        if (!res.ok || !json.ok) throw new Error(json.error || 'Trade failed');
-        setLastJudgeShares({ marketId, side, shares: json.sharesOut });
-        pushReceipt({
-          kind: 'ENTRY',
-          summary: `Entered ${side.toUpperCase()} on Market #${marketId} ($${stakeUsd} -> ${json.sharesOut} shares @ ${json.impliedMultiple}x)`,
-          detail: `LP fee $${json.lpFeeUsd} · Post-trade solvency ${(json.solvencyRatioAfter * 100).toFixed(1)}%`,
-          tx: json.tx,
+        if (!res.ok || !json.ok) throw new Error(json.error || 'Trade could not be submitted');
+        setOpenPosition({
+          marketId,
+          strikeUsd: activeRung.rung.strikeUsd,
+          side,
+          shares: json.sharesOut,
+          stakeUsd,
+        });
+        addActivity({
+          kind: 'BUY',
+          title: `Bought ${side === 'yes' ? 'Above' : 'Below'} $${activeRung.rung.strikeUsd.toFixed(2)} for $${stakeUsd}`,
+          subtitle: `Received ${json.sharesOut} shares (${json.impliedMultiple}x potential) · Pool solvency ${(json.solvencyRatioAfter * 100).toFixed(0)}%`,
           explorerUrl: json.explorerUrl,
         });
         await refreshLadder();
       } catch (err) {
-        pushReceipt({
-          kind: 'REFUSAL',
-          summary: 'Entry failed',
-          detail: err instanceof Error ? err.message : 'Devnet broadcast error',
+        addActivity({
+          kind: 'NOTICE',
+          title: 'Trade failed',
+          subtitle: err instanceof Error ? err.message : 'Devnet RPC did not confirm in time',
         });
       } finally {
         setBusy(null);
@@ -370,22 +359,21 @@ export function StrikeWorkbench({
       return;
     }
 
-    // Connected Phantom/Solflare wallet flow
     const injected = getInjectedWallet();
     if (!injected || !injected.publicKey) {
       await handleConnectWallet();
       return;
     }
     try {
-      setBusy('enter');
+      setBusy('buy');
       const connection = new Connection(data.rpc, 'confirmed');
-      const walletAdapter = {
+      const adapter = {
         publicKey: injected.publicKey,
         signTransaction: (tx: Transaction) => injected.signTransaction(tx),
         signAllTransactions: (txs: Transaction[]) =>
           injected.signAllTransactions ? injected.signAllTransactions(txs) : Promise.all(txs.map((t) => injected.signTransaction(t))),
       };
-      const provider = new AnchorProvider(connection, walletAdapter as never, { commitment: 'confirmed' });
+      const provider = new AnchorProvider(connection, adapter as never, { commitment: 'confirmed' });
       const program = getPmAmmProgram(provider);
       const freshSnap = await fetchPoolSnapshot(program, marketId);
       const { tx, quote } = await buildAtomicEntryTx(
@@ -401,31 +389,38 @@ export function StrikeWorkbench({
       const signed = await injected.signTransaction(tx);
       const sig = await connection.sendRawTransaction(signed.serialize(), { skipPreflight: false });
       await connection.confirmTransaction({ signature: sig, ...latest }, 'confirmed');
-      pushReceipt({
-        kind: 'ENTRY',
-        summary: `Wallet Entered ${side.toUpperCase()} #${marketId} (${(quote.totalSharesOutRaw / 1e6).toFixed(2)} shares @ ${quote.impliedMultiple.toFixed(2)}x)`,
-        detail: `Signed by ${injected.publicKey.toBase58().slice(0, 6)}...`,
-        tx: sig,
+      const sharesOut = Number((quote.totalSharesOutRaw / 1e6).toFixed(2));
+      setOpenPosition({
+        marketId,
+        strikeUsd: activeRung.rung.strikeUsd,
+        side,
+        shares: sharesOut,
+        stakeUsd,
+      });
+      addActivity({
+        kind: 'BUY',
+        title: `Bought ${side === 'yes' ? 'Above' : 'Below'} $${activeRung.rung.strikeUsd.toFixed(2)} for $${stakeUsd}`,
+        subtitle: `Received ${sharesOut} shares (${quote.impliedMultiple.toFixed(2)}x potential)`,
         explorerUrl: `https://solscan.io/tx/${sig}?cluster=devnet`,
       });
       await refreshLadder();
     } catch (err) {
-      pushReceipt({
-        kind: 'REFUSAL',
-        summary: 'Wallet entry failed',
-        detail: err instanceof Error ? err.message : 'Check fUSD balance (click Claim $500 fUSD first)',
+      addActivity({
+        kind: 'NOTICE',
+        title: 'Wallet trade failed',
+        subtitle: err instanceof Error ? err.message : 'Click Get $500 Test USD first if your wallet is empty',
       });
     } finally {
       setBusy(null);
     }
   };
 
-  const handleInstantCashOut = async () => {
-    if (!activeRung) return;
-    const targetMarketId = lastJudgeShares?.marketId || activeRung.rung.marketId;
-    const targetSide = lastJudgeShares?.side || side;
+  const handleCashOut = async () => {
+    const targetMarketId = openPosition?.marketId || activeRung?.rung.marketId;
+    const targetSide = openPosition?.side || side;
+    if (!targetMarketId) return;
 
-    if (execMode === 'judge') {
+    if (walletMode === 'instant') {
       try {
         setBusy('cashout');
         const res = await fetch('/api/judge/trade', {
@@ -435,27 +430,23 @@ export function StrikeWorkbench({
             action: 'cashout',
             marketId: targetMarketId,
             side: targetSide,
-            sharesToExit: lastJudgeShares ? Number((lastJudgeShares.shares * 0.5).toFixed(4)) : undefined,
           }),
         });
         const json = await res.json();
-        if (!res.ok || !json.ok) throw new Error(json.error || 'Cash-out failed');
-        setLastJudgeShares((prev) =>
-          prev ? { ...prev, shares: Math.max(0, Number((prev.shares - json.sharesExited).toFixed(4))) } : null,
-        );
-        pushReceipt({
+        if (!res.ok || !json.ok) throw new Error(json.error || 'No open shares to cash out on this strike');
+        setOpenPosition(null);
+        addActivity({
           kind: 'CASHOUT',
-          summary: `Instant Mid-Round Cash-Out on #${targetMarketId}: $${json.payoutUsd} USD returned`,
-          detail: `Merged ${json.sharesExited} shares pre-expiry · 2nd LP fee $${json.lpFeeUsd} · Solvency ${(json.solvencyRatioAfter * 100).toFixed(1)}%`,
-          tx: json.tx,
+          title: `Cashed out early for $${Number(json.payoutUsd).toFixed(2)}`,
+          subtitle: `Closed ${json.sharesExited} shares before expiry · Paid straight to wallet`,
           explorerUrl: json.explorerUrl,
         });
         await refreshLadder();
       } catch (err) {
-        pushReceipt({
-          kind: 'REFUSAL',
-          summary: 'Cash-out blocked',
-          detail: err instanceof Error ? err.message : 'Enter a position first before cashing out mid-round',
+        addActivity({
+          kind: 'NOTICE',
+          title: 'Nothing to cash out yet',
+          subtitle: err instanceof Error ? err.message : 'Place a trade first, then cash out anytime',
         });
       } finally {
         setBusy(null);
@@ -471,89 +462,84 @@ export function StrikeWorkbench({
     try {
       setBusy('cashout');
       const connection = new Connection(data.rpc, 'confirmed');
-      const walletAdapter = {
+      const adapter = {
         publicKey: injected.publicKey,
         signTransaction: (tx: Transaction) => injected.signTransaction(tx),
         signAllTransactions: (txs: Transaction[]) =>
           injected.signAllTransactions ? injected.signAllTransactions(txs) : Promise.all(txs.map((t) => injected.signTransaction(t))),
       };
-      const provider = new AnchorProvider(connection, walletAdapter as never, { commitment: 'confirmed' });
+      const provider = new AnchorProvider(connection, adapter as never, { commitment: 'confirmed' });
       const program = getPmAmmProgram(provider);
-      const freshSnap = await fetchPoolSnapshot(program, activeRung.rung.marketId);
-      const outcomeMint = new PublicKey(side === 'yes' ? freshSnap.yesMint : freshSnap.noMint);
+      const freshSnap = await fetchPoolSnapshot(program, targetMarketId);
+      const outcomeMint = new PublicKey(targetSide === 'yes' ? freshSnap.yesMint : freshSnap.noMint);
       const userAta = getAssociatedTokenAddressSync(outcomeMint, injected.publicKey, false, TOKEN_PROGRAM_ID);
       const info = await connection.getAccountInfo(userAta, 'confirmed');
       const heldRaw = info ? Number(unpackAccount(userAta, info, TOKEN_PROGRAM_ID).amount) : 0;
-      if (heldRaw <= 0) throw new Error(`0 ${side.toUpperCase()} shares held on Market #${activeRung.rung.marketId}`);
+      if (heldRaw <= 0) throw new Error('Your wallet holds 0 shares on this strike');
 
-      const { tx, quote } = await buildAtomicCashOutTx(program, injected.publicKey, freshSnap, heldRaw, side);
+      const { tx, quote } = await buildAtomicCashOutTx(program, injected.publicKey, freshSnap, heldRaw, targetSide);
       const latest = await connection.getLatestBlockhash('confirmed');
       tx.recentBlockhash = latest.blockhash;
       tx.feePayer = injected.publicKey;
       const signed = await injected.signTransaction(tx);
       const sig = await connection.sendRawTransaction(signed.serialize(), { skipPreflight: false });
       await connection.confirmTransaction({ signature: sig, ...latest }, 'confirmed');
-      pushReceipt({
+      setOpenPosition(null);
+      addActivity({
         kind: 'CASHOUT',
-        summary: `Wallet Cashed Out $${(quote.payoutNetRaw / 1e6).toFixed(2)} USD pre-expiry`,
-        detail: `Atomic swap + sell_outcome_tokens confirmed`,
-        tx: sig,
+        title: `Cashed out early for $${(quote.payoutNetRaw / 1e6).toFixed(2)}`,
+        subtitle: 'Closed position before expiry on Solana Devnet',
         explorerUrl: `https://solscan.io/tx/${sig}?cluster=devnet`,
       });
       await refreshLadder();
     } catch (err) {
-      pushReceipt({
-        kind: 'REFUSAL',
-        summary: 'Wallet cash-out error',
-        detail: err instanceof Error ? err.message : 'Unable to cash out position',
+      addActivity({
+        kind: 'NOTICE',
+        title: 'Cash-out failed',
+        subtitle: err instanceof Error ? err.message : 'Unable to close position',
       });
     } finally {
       setBusy(null);
     }
   };
 
-  const handleRollLadder = async () => {
+  const handleRefreshStrikes = async () => {
     try {
       setBusy('roll');
       const res = await fetch('/api/keeper/roll', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ durationSec: 3600 }),
+        body: JSON.stringify({ durationSec: 43200 }),
       });
       const json = await res.json();
-      if (!res.ok || !json.ok) throw new Error(json.error || 'Roll failed');
-      pushReceipt({
-        kind: 'ROLL',
-        summary: `Seeded 4 fresh Devnet SOL strike pools around $${Number(json.spotUsd).toFixed(2)}`,
-        detail: `Markets ${json.state.rungs.map((r: { marketId: number }) => `#${r.marketId}`).join(', ')} live on pm-AMM`,
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Could not create new strikes');
+      addActivity({
+        kind: 'BUY',
+        title: `Created 4 fresh SOL price targets around $${Number(json.spotUsd).toFixed(2)}`,
+        subtitle: `Markets ${json.state.rungs.map((r: { marketId: number }) => `#${r.marketId}`).join(', ')} are now open`,
       });
       await refreshLadder();
     } catch (err) {
-      pushReceipt({
-        kind: 'REFUSAL',
-        summary: 'Ladder roll failed',
-        detail: err instanceof Error ? err.message : 'Devnet RPC timeout',
+      addActivity({
+        kind: 'NOTICE',
+        title: 'Refresh failed',
+        subtitle: err instanceof Error ? err.message : 'Devnet RPC error',
       });
     } finally {
       setBusy(null);
     }
   };
 
-  const handleCopyFadeLink = async () => {
+  const handleShareOpposite = async () => {
     if (!activeRung || typeof window === 'undefined') return;
-    const qs = buildFadeMeQuery(
-      activeRung.rung.marketId,
-      side,
-      stakeUsd,
-      liveEntryQuote?.impliedMultiple,
-    );
-    const url = `${window.location.origin}${window.location.pathname}${qs}#workbench`;
+    const qs = buildFadeMeQuery(activeRung.rung.marketId, side, stakeUsd, entryQuote?.impliedMultiple);
+    const url = `${window.location.origin}/trade${qs}`;
     try {
       await navigator.clipboard.writeText(url);
-      setCopiedFade(true);
-      setTimeout(() => setCopiedFade(false), 2000);
+      setCopiedShare(true);
+      setTimeout(() => setCopiedShare(false), 2000);
     } catch {
-      setFadeBanner(`Share counterparty URL: ${url}`);
+      setInviteBanner(`Share this link: ${url}`);
     }
   };
 
@@ -561,7 +547,7 @@ export function StrikeWorkbench({
 
   return (
     <div className="num">
-      {fadeBanner && (
+      {inviteBanner && (
         <div
           style={{
             marginBottom: 16,
@@ -569,7 +555,6 @@ export function StrikeWorkbench({
             borderRadius: 'var(--r-control)',
             background: 'var(--accent-soft)',
             border: '1px solid var(--accent)',
-            color: 'var(--ink)',
             fontSize: 'var(--text-sm)',
             display: 'flex',
             alignItems: 'center',
@@ -577,14 +562,14 @@ export function StrikeWorkbench({
             gap: 12,
           }}
         >
-          <span>{fadeBanner}</span>
-          <button className="btn-ghost" style={{ height: 32, padding: '0 12px' }} onClick={() => setFadeBanner(null)}>
+          <span>{inviteBanner}</span>
+          <button type="button" className="btn-ghost" style={{ height: 32, padding: '0 12px' }} onClick={() => setInviteBanner(null)}>
             Dismiss
           </button>
         </div>
       )}
 
-      {/* Top Live Telemetry & Controls Strip */}
+      {/* Clean Market & Wallet Strip */}
       <div
         className="panel-subtle"
         style={{
@@ -597,10 +582,10 @@ export function StrikeWorkbench({
           gap: 16,
         }}
       >
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 24 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 28 }}>
           <div>
-            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-muted)' }}>SOL / USD (DexScreener)</div>
-            <div style={{ fontSize: '1.35rem', fontWeight: 600 }}>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-muted)' }}>SOL live price</div>
+            <div style={{ fontSize: '1.4rem', fontWeight: 600 }}>
               ${data.feed.spotUsd.toFixed(2)}{' '}
               <span
                 style={{
@@ -614,107 +599,124 @@ export function StrikeWorkbench({
               </span>
             </div>
           </div>
+
           <div>
-            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-muted)' }}>DEX Liquidity</div>
-            <div style={{ fontSize: 'var(--text-body)', fontWeight: 500 }}>
-              ${(data.feed.dexLiquidityUsd / 1_000_000).toFixed(2)}M
-            </div>
-          </div>
-          <div>
-            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-muted)' }}>Phoenix Perp TVL</div>
-            <div style={{ fontSize: 'var(--text-body)', fontWeight: 500 }}>
-              ${(data.feed.phoenixPerpTvlUsd / 1_000_000).toFixed(2)}M
-            </div>
-          </div>
-          <div>
-            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-muted)' }}>20x Long Perp Liq</div>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-muted)' }}>20x Perp liquidation price</div>
             <div style={{ fontSize: 'var(--text-body)', fontWeight: 600, color: 'var(--crimson)' }}>
               ${data.perpOverlay.long20xLiqUsd.toFixed(2)}
             </div>
           </div>
+
+          <div>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-muted)' }}>Fluiq liquidation price</div>
+            <div style={{ fontSize: 'var(--text-body)', fontWeight: 600, color: 'var(--emerald)' }}>
+              None
+            </div>
+          </div>
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          <div className="segmented" role="tablist" aria-label="Chart scenario">
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+          <div className="segmented" role="tablist" aria-label="Wallet mode">
             <button
               type="button"
               className="seg-item"
-              data-active={!wickStress}
-              onClick={() => setWickStress(false)}
+              data-active={walletMode === 'instant'}
+              onClick={() => setWalletMode('instant')}
             >
-              Live feed
+              Instant Devnet Wallet
             </button>
             <button
               type="button"
               className="seg-item"
-              data-active={wickStress}
-              onClick={() => setWickStress(true)}
+              data-active={walletMode === 'extension'}
+              onClick={() => {
+                if (!walletPk) void handleConnectWallet();
+                else setWalletMode('extension');
+              }}
             >
-              Replay -5.2% flash wick
-            </button>
-          </div>
-
-          <div className="segmented" role="group" aria-label="Perp liquidation overlay">
-            <button
-              type="button"
-              className="seg-item"
-              data-active={showPerpLiq}
-              onClick={() => setShowPerpLiq((v) => !v)}
-            >
-              {showPerpLiq ? '20x Perp Liq: Shown' : '20x Perp Liq: Hidden'}
+              {walletPk ? `${walletPk.slice(0, 4)}...${walletPk.slice(-4)}` : 'Connect Phantom / Solflare'}
             </button>
           </div>
+          {walletMode === 'extension' && (
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={busy !== null}
+              onClick={() => void handleClaimTestUsd()}
+            >
+              {busy === 'faucet' ? 'Sending...' : 'Get $500 Test USD'}
+            </button>
+          )}
         </div>
       </div>
 
+      {/* Main Two-Column Trading Workspace */}
       <div className="workbench-grid">
-        {/* LEFT: 2D Price-Time Candlestick & Interactive pm-AMM Strike Grid */}
+        {/* LEFT: Price Chart + 4 Simple Target Cards */}
         <div className="panel">
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
             <div>
-              <h3 style={{ margin: 0, fontSize: '1.125rem', fontWeight: 600 }}>
-                2D Price-Time Strike Grid
-              </h3>
+              <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 600 }}>
+                1. Pick a SOL price target
+              </h2>
               <p style={{ margin: '4px 0 0', fontSize: 'var(--text-sm)', color: 'var(--ink-secondary)' }}>
-                Click any horizontal strike band to load its live Solana Devnet pm-AMM pool
+                Click any target line on the chart or pick a card below
               </p>
             </div>
-            {wickStress && (
-              <div
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: 8,
-                  background: 'var(--emerald-soft)',
-                  color: 'var(--emerald)',
-                  fontSize: 'var(--text-sm)',
-                  fontWeight: 500,
+
+            <div className="segmented" role="group" aria-label="Chart view">
+              <button
+                type="button"
+                className="seg-item"
+                data-active={!previewWick}
+                onClick={() => setPreviewWick(false)}
+              >
+                Live chart
+              </button>
+              <button
+                type="button"
+                className="seg-item"
+                data-active={previewWick}
+                onClick={() => {
+                  setPreviewWick(true);
+                  setShowPerpLine(true);
                 }}
               >
-                20x Perp wiped (-100%) · Fluiq survived wick
-              </div>
-            )}
+                Preview -5.2% flash wick
+              </button>
+            </div>
           </div>
 
-          {/* Vector SVG Candlestick + Strike Overlay */}
+          {previewWick && (
+            <div
+              style={{
+                marginBottom: 12,
+                padding: '10px 14px',
+                borderRadius: 10,
+                background: 'var(--emerald-soft)',
+                color: 'var(--emerald)',
+                fontSize: 'var(--text-sm)',
+                fontWeight: 500,
+              }}
+            >
+              A -5.2% flash wick wipes out a 20x perp at ${data.perpOverlay.long20xLiqUsd.toFixed(2)}. Your Fluiq position stays open through the dip.
+            </div>
+          )}
+
+          {/* Vector Chart */}
           <div style={{ width: '100%', overflow: 'hidden', border: '1px solid var(--border)', borderRadius: 12, background: 'var(--surface)', padding: 10 }}>
-            <svg viewBox="0 0 680 290" style={{ width: '100%', height: 'auto', display: 'block' }} role="img" aria-label="SOL price chart with pm-AMM strike bands">
-              {/* Subtle horizontal grid */}
+            <svg viewBox="0 0 680 280" style={{ width: '100%', height: 'auto', display: 'block' }} role="img" aria-label="SOL price chart and strike targets">
               {[0.2, 0.4, 0.6, 0.8].map((frac) => {
-                const y = 18 + frac * (290 - 36);
+                const y = 18 + frac * (280 - 36);
                 return <line key={frac} x1={12} y1={y} x2={540} y2={y} stroke="var(--border)" strokeWidth={1} />;
               })}
 
-              {/* 4 Live On-Chain Strike Bands */}
               {data.rungs.map((item, idx) => {
                 const y = priceToY(item.rung.strikeUsd);
                 const selected = idx === selectedIdx;
                 const mult = item.rung.offsetPct >= 0 ? item.pool.impliedMultipleYes : item.pool.impliedMultipleNo;
                 return (
-                  <g
-                    key={item.rung.marketId}
-                    onClick={() => handleSelectRung(idx)}
-                    style={{ cursor: 'pointer' }}
-                  >
+                  <g key={item.rung.marketId} onClick={() => handleSelectRung(idx)} style={{ cursor: 'pointer' }}>
                     <line
                       x1={12}
                       y1={y}
@@ -747,8 +749,7 @@ export function StrikeWorkbench({
                 );
               })}
 
-              {/* 20x Perp Liquidation Threshold Line */}
-              {showPerpLiq && (
+              {showPerpLine && (
                 <g>
                   <line
                     x1={12}
@@ -761,25 +762,24 @@ export function StrikeWorkbench({
                   />
                   <rect
                     x={16}
-                    y={Math.min(262, priceToY(data.perpOverlay.long20xLiqUsd) - 22)}
-                    width={214}
+                    y={Math.min(252, priceToY(data.perpOverlay.long20xLiqUsd) - 22)}
+                    width={206}
                     height={20}
                     rx={4}
                     fill="var(--crimson-soft)"
                   />
                   <text
                     x={24}
-                    y={Math.min(276, priceToY(data.perpOverlay.long20xLiqUsd) - 8)}
+                    y={Math.min(266, priceToY(data.perpOverlay.long20xLiqUsd) - 8)}
                     fontSize={12}
                     fontWeight={600}
                     fill="var(--crimson)"
                   >
-                    20x Perp Liquidated @ ${data.perpOverlay.long20xLiqUsd.toFixed(2)}
+                    20x Perp liquidated @ ${data.perpOverlay.long20xLiqUsd.toFixed(2)}
                   </text>
                 </g>
               )}
 
-              {/* Candlesticks */}
               {candles.map((c, i) => {
                 const xCenter = 28 + i * 23;
                 const yOpen = priceToY(c.open);
@@ -800,12 +800,12 @@ export function StrikeWorkbench({
             </svg>
           </div>
 
-          {/* 4 Clickable Strike Rung Selector Cards */}
+          {/* 4 Simple Target Cards */}
           <div className="rung-list">
             {data.rungs.map((item, idx) => {
               const isAbove = item.rung.offsetPct >= 0;
               const mult = isAbove ? item.pool.impliedMultipleYes : item.pool.impliedMultipleNo;
-              const probPct = ((isAbove ? item.pool.priceYes : item.pool.priceNo) * 100).toFixed(1);
+              const chancePct = Math.round((isAbove ? item.pool.priceYes : item.pool.priceNo) * 100);
               return (
                 <button
                   key={item.rung.marketId}
@@ -815,19 +815,17 @@ export function StrikeWorkbench({
                   onClick={() => handleSelectRung(idx)}
                 >
                   <div style={{ display: 'flex', width: '100%', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                    <span style={{ fontWeight: 600, fontSize: 'var(--text-body)' }}>
-                      SOL {isAbove ? '>' : '<'} ${item.rung.strikeUsd.toFixed(2)}
+                    <span style={{ fontWeight: 600 }}>
+                      SOL {isAbove ? 'above' : 'below'} ${item.rung.strikeUsd.toFixed(2)}
                     </span>
-                    <span style={{ fontWeight: 600, color: 'var(--accent)', fontSize: 'var(--text-body)' }}>
-                      {mult}x
-                    </span>
+                    <span style={{ fontWeight: 600, color: 'var(--accent)' }}>{mult}x</span>
                   </div>
                   <div style={{ display: 'flex', width: '100%', justifyContent: 'space-between', fontSize: 'var(--text-sm)', color: 'var(--ink-secondary)' }}>
                     <span>
-                      Market #{item.rung.marketId} ({item.rung.offsetPct >= 0 ? '+' : ''}
-                      {item.rung.offsetPct.toFixed(1)}%)
+                      {item.rung.offsetPct >= 0 ? '+' : ''}
+                      {item.rung.offsetPct.toFixed(1)}% from spot
                     </span>
-                    <span>{probPct}% odds</span>
+                    <span>{chancePct}% implied chance</span>
                   </div>
                 </button>
               );
@@ -835,65 +833,21 @@ export function StrikeWorkbench({
           </div>
         </div>
 
-        {/* RIGHT: 1-Click Order Ticket, Mid-Round Cash-Out & pm-AMM Diagnostics */}
-        <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {/* Execution Mode Switch */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <div className="segmented" role="tablist" aria-label="Execution wallet mode" style={{ width: '100%' }}>
-              <button
-                type="button"
-                className="seg-item"
-                style={{ flex: 1 }}
-                data-active={execMode === 'judge'}
-                onClick={() => setExecMode('judge')}
-              >
-                Judge Burner (0-Setup)
-              </button>
-              <button
-                type="button"
-                className="seg-item"
-                style={{ flex: 1 }}
-                data-active={execMode === 'wallet'}
-                onClick={() => {
-                  if (!walletPk) void handleConnectWallet();
-                  else setExecMode('wallet');
-                }}
-              >
-                {walletPk ? `${walletPk.slice(0, 4)}...${walletPk.slice(-4)}` : 'Phantom / Solflare'}
-              </button>
-            </div>
-          </div>
-
-          {execMode === 'wallet' && (
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                type="button"
-                className="btn-ghost"
-                style={{ flex: 1 }}
-                disabled={busy !== null}
-                onClick={() => void handleFaucet()}
-              >
-                {busy === 'faucet' ? 'Minting fUSD...' : 'Claim $500 Test fUSD'}
-              </button>
-            </div>
-          )}
-
-          {activeRung ? (
-            <>
-              <div style={{ paddingBottom: 12, borderBottom: '1px solid var(--border)' }}>
-                <div style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-muted)' }}>
-                  Selected Pool · Market #{activeRung.rung.marketId}
+        {/* RIGHT: Clean 3-Step Order Ticket */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {activeRung ? (
+              <>
+                <div style={{ paddingBottom: 12, borderBottom: '1px solid var(--border)' }}>
+                  <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 600 }}>
+                    2. Place your trade
+                  </h2>
+                  <p style={{ margin: '4px 0 0', fontSize: 'var(--text-sm)', color: 'var(--ink-secondary)' }}>
+                    Target: SOL {side === 'yes' ? 'above' : 'below'} ${activeRung.rung.strikeUsd.toFixed(2)} (Pool #{activeRung.rung.marketId})
+                  </p>
                 </div>
-                <div style={{ fontSize: '1.15rem', fontWeight: 600, marginTop: 2 }}>
-                  SOL &gt; ${activeRung.rung.strikeUsd.toFixed(2)}
-                </div>
-              </div>
 
-              {/* Direction Segmented Control */}
-              <div>
-                <div style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-secondary)', marginBottom: 6 }}>
-                  Direction
-                </div>
+                {/* Direction */}
                 <div className="segmented" style={{ width: '100%' }}>
                   <button
                     type="button"
@@ -902,7 +856,7 @@ export function StrikeWorkbench({
                     data-active={side === 'yes'}
                     onClick={() => setSide('yes')}
                   >
-                    Above strike (YES · {activeRung.pool.impliedMultipleYes}x)
+                    Above · {activeRung.pool.impliedMultipleYes}x
                   </button>
                   <button
                     type="button"
@@ -911,214 +865,232 @@ export function StrikeWorkbench({
                     data-active={side === 'no'}
                     onClick={() => setSide('no')}
                   >
-                    Below strike (NO · {activeRung.pool.impliedMultipleNo}x)
+                    Below · {activeRung.pool.impliedMultipleNo}x
                   </button>
                 </div>
-              </div>
 
-              {/* Stake Input + Presets */}
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-sm)', color: 'var(--ink-secondary)', marginBottom: 6 }}>
-                  <label htmlFor="stake-input">Stake (fUSD · Capped Max Loss)</label>
-                  <span>Borrow fee: $0.00</span>
-                </div>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <input
-                    id="stake-input"
-                    type="number"
-                    min={1}
-                    max={500}
-                    value={stakeUsd}
-                    onChange={(e) => setStakeUsd(Math.max(1, Number(e.target.value) || 1))}
-                    style={{
-                      flex: 1,
-                      height: 40,
-                      padding: '0 12px',
-                      borderRadius: 'var(--r-control)',
-                      border: '1px solid var(--border-strong)',
-                      background: 'var(--bg)',
-                      color: 'var(--ink)',
-                      fontWeight: 500,
-                    }}
-                  />
-                  <div className="segmented">
-                    {[10, 25, 50].map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        className="seg-item"
-                        data-active={stakeUsd === preset}
-                        onClick={() => setStakeUsd(preset)}
-                      >
-                        ${preset}
-                      </button>
-                    ))}
+                {/* Amount */}
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-sm)', color: 'var(--ink-secondary)', marginBottom: 6 }}>
+                    <label htmlFor="trade-amount">Trade amount (max loss)</label>
+                    <span>Borrow fee: $0.00</span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      id="trade-amount"
+                      type="number"
+                      min={1}
+                      max={500}
+                      value={stakeUsd}
+                      onChange={(e) => setStakeUsd(Math.max(1, Number(e.target.value) || 1))}
+                      style={{
+                        flex: 1,
+                        height: 40,
+                        padding: '0 12px',
+                        borderRadius: 'var(--r-control)',
+                        border: '1px solid var(--border-strong)',
+                        background: 'var(--bg)',
+                        color: 'var(--ink)',
+                        fontWeight: 500,
+                      }}
+                    />
+                    <div className="segmented">
+                      {[10, 25, 50].map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          className="seg-item"
+                          data-active={stakeUsd === amt}
+                          onClick={() => setStakeUsd(amt)}
+                        >
+                          ${amt}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              {/* Deterministic Ticket Breakdown */}
-              {liveEntryQuote && (
-                <div className="panel-subtle" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 'var(--text-sm)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span style={{ color: 'var(--ink-secondary)' }}>Liquidation price</span>
-                    <span style={{ fontWeight: 600, color: 'var(--emerald)' }}>NONE (Wick-Proof)</span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span style={{ color: 'var(--ink-secondary)' }}>Implied multiple</span>
-                    <span style={{ fontWeight: 600 }}>{liveEntryQuote.impliedMultiple.toFixed(2)}x</span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span style={{ color: 'var(--ink-secondary)' }}>Estimated payout at expiry</span>
-                    <span style={{ fontWeight: 600 }}>${(liveEntryQuote.totalSharesOutRaw / 1e6).toFixed(2)}</span>
-                  </div>
-                  {liveCashOutPreview && (
+                {/* 4-Line Plain Summary */}
+                {entryQuote && (
+                  <div className="panel-subtle" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, fontSize: 'var(--text-sm)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span style={{ color: 'var(--ink-secondary)' }}>Mid-round cash-out (+25% odds)</span>
-                      <span style={{ fontWeight: 600, color: 'var(--accent)' }}>
-                        ${(liveCashOutPreview.payoutNetRaw / 1e6).toFixed(2)} instant
+                      <span style={{ color: 'var(--ink-secondary)' }}>Liquidation risk</span>
+                      <span style={{ fontWeight: 600, color: 'var(--emerald)' }}>None</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: 'var(--ink-secondary)' }}>Payout if target hits</span>
+                      <span style={{ fontWeight: 600 }}>
+                        ${(entryQuote.totalSharesOutRaw / 1e6).toFixed(2)} ({entryQuote.impliedMultiple.toFixed(1)}x)
                       </span>
                     </div>
-                  )}
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span style={{ color: 'var(--ink-secondary)' }}>Pro-rata pool solvency</span>
-                    <span style={{ fontWeight: 600, color: solvencyPct >= 98 ? 'var(--emerald)' : 'var(--crimson)' }}>
-                      {solvencyPct.toFixed(1)}%
-                    </span>
+                    {earlyExitPreview && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span style={{ color: 'var(--ink-secondary)' }}>Early cash-out (+25% odds)</span>
+                        <span style={{ fontWeight: 600, color: 'var(--accent)' }}>
+                          ${(earlyExitPreview.payoutNetRaw / 1e6).toFixed(2)}
+                        </span>
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: 'var(--ink-secondary)' }}>Pool backing</span>
+                      <span style={{ fontWeight: 600, color: solvencyPct >= 98 ? 'var(--emerald)' : 'var(--crimson)' }}>
+                        {solvencyPct.toFixed(0)}% funded
+                      </span>
+                    </div>
                   </div>
+                )}
+
+                {/* Primary Trade Button */}
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{ width: '100%', height: 44 }}
+                  disabled={busy !== null}
+                  onClick={() => void handlePlaceTrade(false)}
+                >
+                  {busy === 'buy' ? 'Confirming on Solana Devnet...' : `Place $${stakeUsd.toFixed(0)} Trade`}
+                </button>
+
+                {/* Cash Out & Share Opposite Side */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    disabled={busy !== null}
+                    onClick={() => void handleCashOut()}
+                  >
+                    {busy === 'cashout' ? 'Closing...' : 'Cash Out Early'}
+                  </button>
+                  <button type="button" className="btn-ghost" onClick={() => void handleShareOpposite()}>
+                    {copiedShare ? 'Link copied' : 'Share Opposite Side'}
+                  </button>
                 </div>
-              )}
 
-              {/* Primary 1-Click Atomic Entry CTA */}
-              <button
-                type="button"
-                className="btn-primary"
-                style={{ width: '100%', height: 44 }}
-                disabled={busy !== null}
-                onClick={() => void handleAtomicEntry(false)}
-              >
-                {busy === 'enter'
-                  ? 'Confirming Atomic Buy + Swap on Devnet...'
-                  : `Enter ${side.toUpperCase()} ($${stakeUsd.toFixed(0)} Atomic Devnet TX)`}
-              </button>
+                {/* Active Open Position Summary */}
+                {openPosition && (
+                  <div
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 10,
+                      background: 'var(--accent-soft)',
+                      border: '1px solid var(--accent)',
+                      fontSize: 'var(--text-sm)',
+                    }}
+                  >
+                    <div style={{ fontWeight: 600 }}>
+                      Open position: {openPosition.shares} shares ({openPosition.side === 'yes' ? 'Above' : 'Below'} ${openPosition.strikeUsd.toFixed(2)})
+                    </div>
+                    <div style={{ color: 'var(--ink-secondary)', marginTop: 2 }}>
+                      Click Cash Out Early anytime to exit before expiry and receive USD back immediately.
+                    </div>
+                  </div>
+                )}
 
-              {/* Secondary Operational Actions: Instant Mid-Round Cash-Out + Fade-Me Share */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  disabled={busy !== null}
-                  onClick={() => void handleInstantCashOut()}
-                >
-                  {busy === 'cashout' ? 'Cashing out...' : '1-Click Cash-Out'}
-                </button>
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  onClick={() => void handleCopyFadeLink()}
-                >
-                  {copiedFade ? 'Copied Fade URL' : 'Copy Fade-Me Link'}
-                </button>
-              </div>
+                {/* Progressive Disclosure: Pool Details & Safety Controls */}
+                <div style={{ paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowDetails((v) => !v)}
+                    style={{
+                      width: '100%',
+                      background: 'none',
+                      border: 'none',
+                      padding: '4px 0',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      fontSize: 'var(--text-sm)',
+                      color: 'var(--ink-secondary)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span>Pool math & safety controls</span>
+                    <span>{showDetails ? 'Hide' : 'Show'}</span>
+                  </button>
 
-              {/* Judge / Adversarial Controls */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
-                <button
-                  type="button"
-                  className="btn-crimson"
-                  disabled={busy !== null}
-                  onClick={() => void handleAtomicEntry(true)}
-                >
-                  {busy === 'chaos' ? 'Testing Gate...' : 'Test 422 Refusal Gate'}
-                </button>
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  disabled={busy !== null}
-                  onClick={() => void handleRollLadder()}
-                >
-                  {busy === 'roll' ? 'Seeding 4 Pools...' : 'Roll Fresh Ladder'}
-                </button>
-              </div>
-
-              {/* Compact pm-AMM vs CPMM Slippage Strip */}
-              <div style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-secondary)', paddingTop: 8, borderTop: '1px solid var(--border)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Gaussian pm-AMM impact ($10)</span>
-                  <span style={{ fontWeight: 500, color: 'var(--ink)' }}>
-                    {activeRung.slippageCompare10Usd.pmAmmSlippagePct.toFixed(2)}% vs{' '}
-                    {activeRung.slippageCompare10Usd.cpmmSlippagePct.toFixed(2)}% CPMM
-                  </span>
+                  {showDetails && (
+                    <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10, fontSize: 'var(--text-sm)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--ink-secondary)' }}>
+                        <span>Gaussian pm-AMM vs CPMM impact</span>
+                        <span style={{ color: 'var(--ink)', fontWeight: 500 }}>
+                          {activeRung.slippageCompare10Usd.pmAmmSlippagePct.toFixed(1)}% vs {activeRung.slippageCompare10Usd.cpmmSlippagePct.toFixed(1)}%
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--ink-secondary)' }}>
+                        <span>Program ID</span>
+                        <span style={{ color: 'var(--ink)', fontWeight: 500 }}>EvWE8LG...75yV</span>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                        <button
+                          type="button"
+                          className="btn-crimson"
+                          disabled={busy !== null}
+                          onClick={() => void handlePlaceTrade(true)}
+                        >
+                          {busy === 'safety' ? 'Checking...' : 'Test Safety Block'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          disabled={busy !== null}
+                          onClick={() => void handleRefreshStrikes()}
+                        >
+                          {busy === 'roll' ? 'Creating...' : 'Create Fresh Targets'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
+              </>
+            ) : (
+              <div style={{ padding: 20, textAlign: 'center', color: 'var(--ink-secondary)' }}>
+                <p>No active SOL targets found.</p>
+                <button type="button" className="btn-primary" onClick={() => void handleRefreshStrikes()}>
+                  Create 4 Live SOL Targets
+                </button>
               </div>
-            </>
-          ) : (
-            <div style={{ padding: 20, textAlign: 'center', color: 'var(--ink-secondary)' }}>
-              <p>No active strike pools loaded yet.</p>
-              <button type="button" className="btn-primary" onClick={() => void handleRollLadder()}>
-                Seed 4-Strike Devnet Ladder
-              </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Live On-Chain Transaction & Refusal Receipt Stream */}
-      {(receipts.length > 0 || compactJudgeHeader) && (
+      {/* Recent Trades & Confirmations */}
+      {activity.length > 0 && (
         <div className="panel" style={{ marginTop: 20 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 12 }}>
-            <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 600 }}>
-              Live Execution & Governor Receipts
-            </h3>
-            <span style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-muted)' }}>
-              Program EvWE8LG...75yV (Solana Devnet)
-            </span>
-          </div>
-          {receipts.length === 0 ? (
-            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-secondary)' }}>
-              Click Enter, 1-Click Cash-Out, or Test 422 Refusal Gate above to record live verifiable receipts here.
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {receipts.map((r) => (
-                <div
-                  key={r.id}
-                  style={{
-                    padding: '10px 14px',
-                    borderRadius: 10,
-                    background: r.kind === 'REFUSAL' ? 'var(--crimson-soft)' : 'var(--surface)',
-                    border: `1px solid ${r.kind === 'REFUSAL' ? 'rgba(217,45,32,0.28)' : 'var(--border)'}`,
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    fontSize: 'var(--text-sm)',
-                  }}
-                >
-                  <div>
-                    <div style={{ fontWeight: 600, color: r.kind === 'REFUSAL' ? 'var(--crimson)' : 'var(--ink)' }}>
-                      {r.summary}
-                    </div>
-                    <div style={{ color: 'var(--ink-secondary)' }}>
-                      {r.detail} · {r.timestamp}
-                    </div>
+          <h3 style={{ margin: '0 0 12px', fontSize: '1rem', fontWeight: 600 }}>Recent activity</h3>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {activity.map((item) => (
+              <div
+                key={item.id}
+                style={{
+                  padding: '10px 14px',
+                  borderRadius: 10,
+                  background: item.kind === 'NOTICE' ? 'var(--crimson-soft)' : 'var(--surface)',
+                  border: `1px solid ${item.kind === 'NOTICE' ? 'rgba(217,45,32,0.25)' : 'var(--border)'}`,
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  fontSize: 'var(--text-sm)',
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 600, color: item.kind === 'NOTICE' ? 'var(--crimson)' : 'var(--ink)' }}>
+                    {item.title}
                   </div>
-                  {r.explorerUrl && (
-                    <a
-                      href={r.explorerUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="btn-ghost"
-                      style={{ height: 32, padding: '0 12px' }}
-                    >
-                      View on Solscan
-                    </a>
-                  )}
+                  <div style={{ color: 'var(--ink-secondary)' }}>
+                    {item.subtitle} · {item.timestamp}
+                  </div>
                 </div>
-              ))}
-            </div>
-          )}
+                {item.explorerUrl && (
+                  <a href={item.explorerUrl} target="_blank" rel="noreferrer" className="btn-ghost" style={{ height: 32, padding: '0 12px' }}>
+                    View transaction
+                  </a>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>
