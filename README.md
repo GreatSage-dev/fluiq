@@ -1,13 +1,14 @@
 # Fluiq
 
-![License: MIT](https://img.shields.io/badge/License-MIT-black)
-![Program: pm--AMM Devnet](https://img.shields.io/badge/Solana_Devnet-EvWE8LG...75yV-14F195)
+[![License: MIT](https://img.shields.io/badge/License-MIT-black)](./package.json)
+[![Tests: 27/27 Passing](https://img.shields.io/badge/Tests-27%2F27_passing-0D8259)](./tests/pmAmmMath.test.ts)
+[![Program: PREDICT pm--AMM Devnet](https://img.shields.io/badge/Solana_Devnet-EvWE8LG...75yV-463ADD)](https://solscan.io/account/EvWE8LGzzyZRDASKLnLBy9qZRuL8iaJYiPf2mRZh75yV?cluster=devnet)
 
-**Trade 20x directional moves on Solana with zero mid-trade liquidation wicks, zero borrow-fee creep, and 1-click instant cash-out.**
+**Trade 20x directional moves on Solana with zero mid-trade liquidation wicks, zero borrow-fee creep, and 1-click early cash-out.**
 
-Solana perpetual futures traders routinely get wiped out by momentary liquidation wicks, continuous pool borrow fees that pull liquidation prices toward spot, and stop-losses that fail to execute ahead of liquidations during congestion.
+Solana perpetual futures traders routinely get wiped out by brief liquidation wicks, continuous pool borrow fees that pull liquidation prices toward spot, and stop-losses that fail ahead of liquidations during congestion.
 
-Fluiq converts rolling short-horizon **PREDICT `pm-AMM`** Gaussian binary pools (`EvWE8LGzzyZRDASKLnLBy9qZRuL8iaJYiPf2mRZh75yV`) into a live 2D price-time strike grid. Every position carries capped risk (`Liquidation Price: NONE`, `$0.00` borrow fee), 1-click atomic mid-round cash-out (`swap` + `sell_outcome_tokens`), a live Pro-Rata Solvency Gauge, and a shareable **Fade Me** counterparty link.
+Fluiq converts rolling **PREDICT `pm-AMM`** Gaussian binary pools (`EvWE8LGzzyZRDASKLnLBy9qZRuL8iaJYiPf2mRZh75yV`) into a live 2D price-target strike grid. Every position carries capped risk (`Liquidation risk: None`, `$0.00` borrow fee), 1-click atomic mid-round cash-out (`swap` + `sell_outcome_tokens`), a live Pro-Rata Solvency Guard, and a shareable opposite-side link.
 
 ```
 [DexScreener Live SOL Feed] ──► [Black-Scholes Digital Strike Pricer]
@@ -21,6 +22,41 @@ Fluiq converts rolling short-horizon **PREDICT `pm-AMM`** Gaussian binary pools 
 
 ## Technical Architecture
 
-- **Program ID (Solana Devnet):** `EvWE8LGzzyZRDASKLnLBy9qZRuL8iaJYiPf2mRZh75yV`
-- **Pricing Engine:** Gaussian `pm-AMM` invariant $(y-x)\Phi((y-x)/L) + L\phi((y-x)/L) - y = 0$ paired with Black-Scholes digital fair odds $P = \Phi(\ln(S_0/K)/(\sigma\sqrt{T}))$.
-- **Static Pool Choice (`remove_liquidity.rs:95`):** Because `pm-AMM` locks LP tokens until `market.resolved == true` (`LpLockedUntilResolution`), Fluiq deploys Static `pm-AMM` pools (`is_dynamic = false`) guarded by a real-time Pro-Rata Solvency Governor (`collateral / max(yes_circ, no_circ)`).
+- **Deployed `pm-AMM` Program (Solana Devnet):** `EvWE8LGzzyZRDASKLnLBy9qZRuL8iaJYiPf2mRZh75yV`
+- **Devnet Collateral Mint (`fUSD`):** `DeemMBpjJj3YCRxiZf8ZSTeoxTSvVrjberUVefRsTzUt` (plus native 187-byte Token-2022 Paxos `USDG` `4F6PM96JJxngmHnZLBh9n58RH4aTVNWvDs2nuwrT5BP7` support in `src/core/solanaPmAmm.ts`)
+- **Gaussian Invariant & Cash-Out Solver (`src/core/pmAmmMath.ts`):** Mirrors `EwanSpark/pmAMM` `invariant.rs` (`(y-x)·Φ((y-x)/L) + L·ϕ((y-x)/L) - y = 0`) and binary-searches the exact split `k` so `swap(k)` + `sell_outcome_tokens(pairs)` pays USD back atomically before expiry while generating a second LP fee.
+- **Static Pool Choice (`remove_liquidity.rs:95`):** `pm-AMM` enforces `require!(market.resolved, PmAmmError::LpLockedUntilResolution)`. Fluiq intentionally initializes Static `pm-AMM` pools (`is_dynamic = false`) guarded by `evaluateTradeGovernor` (`>= 98%` pro-rata solvency, `>= $250k` DEX liquidity floor).
+
+## Machine-Generated Solana Devnet Receipts (`evidence/report.json` & `evidence/devnet-spike.json`)
+
+| Market | Action | Volume / Result | Pool Solvency After | Solscan Devnet Receipt |
+| :--- | :--- | :--- | :---: | :--- |
+| **#297** | Atomic Entry (`YES`) | `$10.00 -> 191.78 shares (19.18x)` | `211.5%` | [ajUWFJdA...](https://solscan.io/tx/ajUWFJdAMBt43wRocm84SiAKiYXcJTpNNUDnuVLGxJFCeh97ihwiFjnXM8JRzKCQDAx7bmHCGNM3KyLDbv4ggot?cluster=devnet) |
+| **#297** | Atomic Mid-Round Cash-Out | `95.89 shares -> $7.15 USD` | `211.5%` | [51oNzZfD...](https://solscan.io/tx/51oNzZfDWaYMqdzqfnzMEXS6xpQazcncKnAFNfNFNX5y7pSzSjr5pZWUjrWu7TQywkxoDNfY6Cccuw9hckkd64se?cluster=devnet) |
+| **#302** | Atomic Entry (`YES`) | `$12.00` (`$0.12` LP fee) | `200.4%` | [5mLzmgBX...](https://solscan.io/tx/5mLzmgBX3xbhrv3AzgoNFsTG7zJAALYDj4qPZjadQbXjMqfVYUvRxBK452MXU9tp5vWxFPrzp6vcj7dwTBWrct42?cluster=devnet) |
+| **#302** | Atomic Mid-Round Cash-Out | `$6.59` (`$0.0666` 2nd LP fee) | `285.0%` | [2KN3EhPf...](https://solscan.io/tx/2KN3EhPfGVu6uHttCDtPex7eTh7uyXtHNoiFiSKHgi9QWCwnk1abw5jyL15x7FxdvPNzhramrf4we4ZNU5Zh2F51?cluster=devnet) |
+| **#302** | Counterparty Fade (`NO`) | `$15.00` (`$0.15` LP fee) | `311.7%` | [4DE16hyu...](https://solscan.io/tx/4DE16hyuokTqpq7TrtMfVPui1ihoBEAuVCrkVJfyoemQmjoAhpK5qoCo2LEgTczShErjZG9BGdrEn4HosxpE4oYb?cluster=devnet) |
+| **#303** | Atomic Entry (`YES`) + Cash-Out | `$18.00` in / `$9.52` early exit | `670.9%` | [aCDVmgxh...](https://solscan.io/tx/aCDVmgxhPJ3mjiReG6cW4e9JpqHZC3cuennFrdEZDp7g6Hc414kRCi5tdNZxYNBMT8yi1vus3jv5xXuXoTuEqnK?cluster=devnet) · [6ZwMVYiV...](https://solscan.io/tx/6ZwMVYiVnw8ezW72ypVJKgFPNYBN7xKXKjzQ2LnJva9uujwqysmqavSGdE7Qd1eEjrTCpnU8AKyC87pfq6eViGK?cluster=devnet) |
+| **#304** | Atomic Entry (`NO`) + Cash-Out | `$14.00` in / `$7.30` early exit | `836.5%` | [4Bwjopx9...](https://solscan.io/tx/4Bwjopx9Qdh6Qk65xzX2B2aLoBYKeX1GipsNLyrxsttuvhTSd91UewA2ufVXJ2wWbqcsALtf2ggyeTKQVpMtrTZ?cluster=devnet) · [tdocgwaU...](https://solscan.io/tx/tdocgwaUhKSuiegQu9iTeCf3mxdAXpAc1Cx7sez5UnYkXAW31QSnqVBbpFk93GfTzN7xSanMamB1jJFDHNYmqBQ?cluster=devnet) |
+| **#305** | Atomic Entry (`NO`) + Cash-Out | `$10.00` in / `$5.60` early exit | `528.5%` | [4UPyBgjJ...](https://solscan.io/tx/4UPyBgjJQcXzZJBTmFeSRe6X9vjq8ZmG1c545t8dkPKkWQZ52MF8s1ghRs2aaH1cxfmskmrZ3cAfmJfkt8h5Zdig?cluster=devnet) · [2K3vDtCM...](https://solscan.io/tx/2K3vDtCMwKcQ8NbhCGUcZA9i71nGAS3HVtXJynycmhm2picG7SuJjBHWhDcnsAG1WY7pFabKeXctfePdmt2e9CxW?cluster=devnet) |
+
+## Implemented vs. Future Scope (Radical Honesty)
+
+| Component | Status | Notes |
+| :--- | :--- | :--- |
+| Atomic 1-click entry (`buy_outcome_tokens` + `swap`) & early cash-out (`swap` + `sell_outcome_tokens`) | **Implemented (Live Devnet)** | Verified on `EvWE8LGzzyZRDASKLnLBy9qZRuL8iaJYiPf2mRZh75yV` across 5 pools (`#297`, `#302`–`#305`). |
+| 2D SOL Strike Grid, 20x Perp Liquidation Overlay, Flash-Wick Replay, Fade-Me Links | **Implemented** | Dedicated `/trade` app + landing overview `/`. |
+| Pro-Rata Solvency Governor & `>= $250k` DEX Liquidity Guard | **Implemented** | `27/27` deterministic unit & API boundary tests (`npm run verify`). |
+| Market Resolution (`resolve_market.rs`) | **Attested Authority (Devnet)** | `EwanSpark/pmAMM` `resolve_market.rs` checks `market.authority` without an on-chain oracle CPI. Fluiq hashes each DexScreener snapshot (`attestationSha256`) on resolution; on-chain Pyth/Switchboard CPI resolver is planned for Mainnet. |
+| Multi-asset ladders (`BTC`, `JUP`, `NVDA` stock perps) | **Future** | Currently focused on SOL for depth; same Black-Scholes & `pm-AMM` pipeline extends to any feed. |
+
+## Quickstart & Verification
+
+```bash
+npm install
+npm run verify   # plain-words linter + tsc --noEmit + 27/27 deterministic tests
+npm run smoke    # live DexScreener + Phoenix Perp API check
+npm run dev      # http://localhost:3000 (landing) & http://localhost:3000/trade (app)
+```
+
+See [JUDGES.md](./JUDGES.md) for the 60-second evaluation guide and [AUDIT.md](./AUDIT.md) for the pre-submission security & settlement audit ledger.
