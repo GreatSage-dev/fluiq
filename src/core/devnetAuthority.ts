@@ -24,6 +24,9 @@ export function loadOrCreateAuthority(): Keypair {
     const arr = JSON.parse(fs.readFileSync(AUTHORITY_PATH, 'utf8')) as number[];
     return Keypair.fromSecretKey(Uint8Array.from(arr));
   }
+  if (process.env.VERCEL) {
+    throw new Error('FLUIQ_AUTHORITY_SECRET env var is required on Vercel serverless runtime');
+  }
   fs.mkdirSync(KEYS_DIR, { recursive: true });
   const kp = Keypair.generate();
   fs.writeFileSync(AUTHORITY_PATH, JSON.stringify(Array.from(kp.secretKey)));
