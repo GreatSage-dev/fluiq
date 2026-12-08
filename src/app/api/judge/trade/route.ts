@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
@@ -26,7 +27,7 @@ import { fetchLiveAssetFeed } from '@/core/marketData';
 const JUDGE_KEY_PATH = path.join(process.cwd(), '.keys', 'judge-sandbox.json');
 let memoryJudgeKp: Keypair | null = null;
 
-function loadOrCreateJudgeWallet(): Keypair {
+function loadOrCreateJudgeWallet(authority: Keypair): Keypair {
   if (memoryJudgeKp) return memoryJudgeKp;
   try {
     if (fs.existsSync(JUDGE_KEY_PATH)) {
@@ -34,14 +35,19 @@ function loadOrCreateJudgeWallet(): Keypair {
       memoryJudgeKp = Keypair.fromSecretKey(Uint8Array.from(arr));
       return memoryJudgeKp;
     }
-    fs.mkdirSync(path.dirname(JUDGE_KEY_PATH), { recursive: true });
-    memoryJudgeKp = Keypair.generate();
-    fs.writeFileSync(JUDGE_KEY_PATH, JSON.stringify(Array.from(memoryJudgeKp.secretKey)));
-    return memoryJudgeKp;
+    if (!process.env.VERCEL) {
+      fs.mkdirSync(path.dirname(JUDGE_KEY_PATH), { recursive: true });
+      const seed = crypto.createHash('sha256').update(authority.secretKey).update('fluiq-judge-v1').digest();
+      memoryJudgeKp = Keypair.fromSeed(seed);
+      fs.writeFileSync(JUDGE_KEY_PATH, JSON.stringify(Array.from(memoryJudgeKp.secretKey)));
+      return memoryJudgeKp;
+    }
   } catch {
-    memoryJudgeKp = Keypair.generate();
-    return memoryJudgeKp;
+    // Fall through to deterministic serverless seed
   }
+  const seed = crypto.createHash('sha256').update(authority.secretKey).update('fluiq-judge-v1').digest();
+  memoryJudgeKp = Keypair.fromSeed(seed);
+  return memoryJudgeKp;
 }
 
 export async function POST(req: NextRequest) {
@@ -69,7 +75,7 @@ export async function POST(req: NextRequest) {
   try {
     const connection = new Connection(DEFAULT_DEVNET_RPC, 'confirmed');
     const authority = loadOrCreateAuthority();
-    const judge = loadOrCreateJudgeWallet();
+    const judge = loadOrCreateJudgeWallet(authority);
     const judgeProgram = getPmAmmProgram(makeKeypairProvider(connection, judge));
     const [snap, feed] = await Promise.all([
       fetchPoolSnapshot(judgeProgram, marketId),

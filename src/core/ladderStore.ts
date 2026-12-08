@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { Connection } from '@solana/web3.js';
+import { Connection, Keypair } from '@solana/web3.js';
 import {
   DEFAULT_DEVNET_RPC,
   PoolSnapshot,
@@ -166,9 +166,17 @@ export async function rollStrikeLadder(durationSec: number = 900): Promise<{
 export async function getLiveLadderView() {
   const connection = new Connection(DEFAULT_DEVNET_RPC, 'confirmed');
   const feed = await fetchLiveAssetFeed('SOL');
-  const authority = loadOrCreateAuthority();
-  const program = getPmAmmProgram(makeKeypairProvider(connection, authority));
   const state = loadLadderState();
+  let authorityPubkey = state?.authority || '';
+  let readSigner: Keypair;
+  try {
+    readSigner = loadOrCreateAuthority();
+    authorityPubkey = readSigner.publicKey.toBase58();
+  } catch {
+    // Read-only RPC view does not require signing authority secret
+    readSigner = Keypair.generate();
+  }
+  const program = getPmAmmProgram(makeKeypairProvider(connection, readSigner));
 
   const pools: Array<{
     rung: LadderRungMeta;
@@ -223,7 +231,7 @@ export async function getLiveLadderView() {
     rpc: DEFAULT_DEVNET_RPC,
     feed,
     collateralMint: state?.collateralMint || process.env.NEXT_PUBLIC_FUSD_MINT || null,
-    authority: authority.publicKey.toBase58(),
+    authority: authorityPubkey || '',
     perpOverlay: {
       long20xLiqUsd: Number(perp20xLong.liqPrice.toFixed(3)),
       short20xLiqUsd: Number(perp20xShort.liqPrice.toFixed(3)),
