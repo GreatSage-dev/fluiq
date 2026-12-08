@@ -34,13 +34,9 @@ export function FluiqLockup({
   wordmarkClassName?: string;
 }) {
   return (
-    <span className={`inline-flex items-center gap-2.5 select-none ${className}`}>
+    <span className={`logo-lockup ${className}`.trim()}>
       <FluiqMark size={markSize} />
-      <span
-        className={`hidden sm:inline font-semibold tracking-[-0.035em] text-[1.15rem] leading-none ${wordmarkClassName}`}
-      >
-        fluiq
-      </span>
+      <span className={`logo-wordmark ${wordmarkClassName}`.trim()}>fluiq</span>
     </span>
   );
 }
