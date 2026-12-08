@@ -71,6 +71,17 @@ export async function POST(req: NextRequest) {
   if (!Number.isInteger(marketId) || marketId <= 0 || (side !== 'yes' && side !== 'no')) {
     return NextResponse.json({ ok: false, error: 'Valid positive integer marketId and side (yes|no) required' }, { status: 422 });
   }
+  if (action === 'enter') {
+    const stakeUsdCheck = Number(body.stakeUsd ?? 10);
+    if (!Number.isFinite(stakeUsdCheck) || stakeUsdCheck <= 0 || stakeUsdCheck > 250) {
+      return NextResponse.json({ ok: false, error: 'stakeUsd must be between 1 and 250' }, { status: 422 });
+    }
+  } else if (body.sharesToExit !== undefined) {
+    const parsedShares = Number(body.sharesToExit);
+    if (!Number.isFinite(parsedShares) || parsedShares <= 0) {
+      return NextResponse.json({ ok: false, error: 'sharesToExit must be a positive number' }, { status: 422 });
+    }
+  }
 
   try {
     const connection = new Connection(DEFAULT_DEVNET_RPC, 'confirmed');
@@ -84,8 +95,8 @@ export async function POST(req: NextRequest) {
 
     if (action === 'enter') {
       const stakeUsd = Number(body.stakeUsd ?? 10);
-      if (!Number.isFinite(stakeUsd) || stakeUsd <= 0) {
-        return NextResponse.json({ ok: false, error: 'stakeUsd must be > 0' }, { status: 422 });
+      if (!Number.isFinite(stakeUsd) || stakeUsd <= 0 || stakeUsd > 250) {
+        return NextResponse.json({ ok: false, error: 'stakeUsd must be between 1 and 250' }, { status: 422 });
       }
       const collateralInRaw = usdToRaw(stakeUsd);
       const secondsToExpiry = snap.resolutionTime - Math.floor(Date.now() / 1000);
@@ -156,12 +167,19 @@ export async function POST(req: NextRequest) {
     }
 
     // action === 'cashout'
+    let requestedOverrideRaw: number | null = null;
+    if (body.sharesToExit !== undefined) {
+      const parsedShares = Number(body.sharesToExit);
+      if (!Number.isFinite(parsedShares) || parsedShares <= 0) {
+        return NextResponse.json({ ok: false, error: 'sharesToExit must be a positive number' }, { status: 422 });
+      }
+      requestedOverrideRaw = usdToRaw(parsedShares);
+    }
     const outcomeMint = new PublicKey(side === 'yes' ? snap.yesMint : snap.noMint);
     const judgeOutcomeAta = getAssociatedTokenAddressSync(outcomeMint, judge.publicKey, false, TOKEN_PROGRAM_ID);
     const ataInfo = await connection.getAccountInfo(judgeOutcomeAta, 'confirmed');
     const heldRaw = ataInfo ? Number(unpackAccount(judgeOutcomeAta, ataInfo, TOKEN_PROGRAM_ID).amount) : 0;
-    const requestedRaw = body.sharesToExit ? usdToRaw(Number(body.sharesToExit)) : heldRaw;
-    const sharesToExitRaw = Math.min(heldRaw, requestedRaw);
+    const sharesToExitRaw = requestedOverrideRaw !== null ? Math.min(heldRaw, requestedOverrideRaw) : heldRaw;
     if (sharesToExitRaw <= 0) {
       return NextResponse.json({ ok: false, error: `Judge wallet holds 0 ${side.toUpperCase()} shares on market #${marketId}` }, { status: 422 });
     }

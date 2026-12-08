@@ -5,6 +5,8 @@ import { computeReservesForPrice, quoteEntry, SCALE, solveCashOutSplit, TOKEN_UN
 import { evaluateTradeGovernor } from '../src/core/governor';
 import { POST as faucetPost } from '../src/app/api/faucet/route';
 import { POST as judgeTradePost } from '../src/app/api/judge/trade/route';
+import { POST as keeperRollPost } from '../src/app/api/keeper/roll/route';
+import { loadOrCreateAuthority } from '../src/core/devnetAuthority';
 
 describe('Second-Pass Staff-Engineer Audit Regression Suite', () => {
   it('S-2: malformed JSON bodies return 400 cleanly instead of 500', async () => {
@@ -77,5 +79,54 @@ describe('Second-Pass Staff-Engineer Audit Regression Suite', () => {
     });
     assert.equal(accepted.allowed, true);
     assert.equal(accepted.code, 'OK');
+  });
+
+  it('S-3: malformed FLUIQ_AUTHORITY_SECRET throws sanitized error without echoing secret bytes', () => {
+    const prev = process.env.FLUIQ_AUTHORITY_SECRET;
+    process.env.FLUIQ_AUTHORITY_SECRET = 'SUPER_SECRET_PREFIX_NOT_JSON';
+    try {
+      assert.throws(
+        () => loadOrCreateAuthority(),
+        (err: unknown) => {
+          const msg = err instanceof Error ? err.message : '';
+          return msg.includes('FLUIQ_AUTHORITY_SECRET is misconfigured') && !msg.includes('SUPER_SECRET');
+        },
+      );
+    } finally {
+      if (prev === undefined) delete process.env.FLUIQ_AUTHORITY_SECRET;
+      else process.env.FLUIQ_AUTHORITY_SECRET = prev;
+    }
+  });
+
+  it('S-4: POST /api/keeper/roll rejects unauthorized requests with 401 when FLUIQ_KEEPER_SECRET is set', async () => {
+    const prev = process.env.FLUIQ_KEEPER_SECRET;
+    process.env.FLUIQ_KEEPER_SECRET = 'test-keeper-token';
+    try {
+      const req = new NextRequest('http://localhost:3000/api/keeper/roll', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ durationSec: 900 }),
+      });
+      assert.equal((await keeperRollPost(req)).status, 401);
+    } finally {
+      if (prev === undefined) delete process.env.FLUIQ_KEEPER_SECRET;
+      else process.env.FLUIQ_KEEPER_SECRET = prev;
+    }
+  });
+
+  it('S-5: POST /api/judge/trade rejects stakeUsd > 250 and non-finite/negative sharesToExit with 422', async () => {
+    const bigStake = new NextRequest('http://localhost:3000/api/judge/trade', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'enter', marketId: 306, side: 'yes', stakeUsd: 999 }),
+    });
+    assert.equal((await judgeTradePost(bigStake)).status, 422);
+
+    const badCashout = new NextRequest('http://localhost:3000/api/judge/trade', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'cashout', marketId: 306, side: 'yes', sharesToExit: 'abc' }),
+    });
+    assert.equal((await judgeTradePost(badCashout)).status, 422);
   });
 });

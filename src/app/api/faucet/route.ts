@@ -3,6 +3,10 @@ import { Connection, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, se
 import { DEFAULT_DEVNET_RPC } from '@/core/solanaPmAmm';
 import { dripFusdToWallet, getOrCreateFusdMint, loadOrCreateAuthority } from '@/core/devnetAuthority';
 
+const FAUCET_WINDOW_MS = 60_000;
+const MAX_DRIPS_PER_WINDOW = 5;
+const recentDripTimestamps: number[] = [];
+
 export async function POST(req: NextRequest) {
   let body: { wallet?: string; amountUsd?: number };
   try {
@@ -26,6 +30,18 @@ export async function POST(req: NextRequest) {
   if (!Number.isFinite(amountUsd) || amountUsd <= 0 || amountUsd > 5_000) {
     return NextResponse.json({ ok: false, error: 'amountUsd must be between 1 and 5000' }, { status: 422 });
   }
+
+  const now = Date.now();
+  while (recentDripTimestamps.length > 0 && now - recentDripTimestamps[0] > FAUCET_WINDOW_MS) {
+    recentDripTimestamps.shift();
+  }
+  if (recentDripTimestamps.length >= MAX_DRIPS_PER_WINDOW) {
+    return NextResponse.json(
+      { ok: false, error: 'Faucet rate limit reached; please retry in 60 seconds' },
+      { status: 429 },
+    );
+  }
+  recentDripTimestamps.push(now);
 
   try {
     const connection = new Connection(DEFAULT_DEVNET_RPC, 'confirmed');

@@ -2,6 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { rollStrikeLadder } from '@/core/ladderStore';
 
 export async function POST(req: NextRequest) {
+  const expectedSecret = process.env.FLUIQ_KEEPER_SECRET;
+  if (process.env.VERCEL && !expectedSecret) {
+    return NextResponse.json(
+      { ok: false, error: 'Keeper rolling is restricted to authorized operators' },
+      { status: 403 },
+    );
+  }
+  if (expectedSecret && req.headers.get('x-keeper-secret') !== expectedSecret) {
+    return NextResponse.json({ ok: false, error: 'Unauthorized keeper request' }, { status: 401 });
+  }
+
   let durationSec = 900;
   try {
     const body = await req.json();

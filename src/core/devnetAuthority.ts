@@ -17,8 +17,15 @@ const MINT_META_PATH = path.join(KEYS_DIR, 'devnet-mint.json');
 export function loadOrCreateAuthority(): Keypair {
   const envSecret = process.env.FLUIQ_AUTHORITY_SECRET;
   if (envSecret) {
-    const arr = JSON.parse(envSecret) as number[];
-    return Keypair.fromSecretKey(Uint8Array.from(arr));
+    try {
+      const arr = JSON.parse(envSecret) as unknown;
+      if (!Array.isArray(arr) || arr.length !== 64 || !arr.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) {
+        throw new Error('bad-length');
+      }
+      return Keypair.fromSecretKey(Uint8Array.from(arr));
+    } catch {
+      throw new Error('FLUIQ_AUTHORITY_SECRET is misconfigured (expected a 64-byte JSON array)');
+    }
   }
   if (fs.existsSync(AUTHORITY_PATH)) {
     const arr = JSON.parse(fs.readFileSync(AUTHORITY_PATH, 'utf8')) as number[];
