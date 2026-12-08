@@ -1,8 +1,10 @@
 import { rollStrikeLadder, getLiveLadderView } from '../src/core/ladderStore';
 
 async function main() {
-  console.log('[1/2] Rolling 4-strike SOL ladder on Solana Devnet...');
-  const rolled = await rollStrikeLadder(3600);
+  const durationSec = Number(process.argv[2] || 43200);
+  console.log(`[1/2] Rolling 4-strike SOL ladder (${durationSec}s) on Solana Devnet...`);
+  const rolled = await rollStrikeLadder(durationSec);
+  console.log('RESOLVED_COUNT:', rolled.state.recentResolutions.length);
   console.log(
     'SEEDED RUNGS:',
     rolled.state.rungs.map((r) => `#${r.marketId} $${r.strikeUsd} (${r.seededPriceBps}bps)`).join(', '),
