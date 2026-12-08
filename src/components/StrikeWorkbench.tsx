@@ -569,23 +569,21 @@ export function StrikeWorkbench({ initialData }: { initialData: LadderViewPayloa
         </div>
       )}
 
-      {/* Clean Market & Wallet Strip */}
+      {/* Airy Borderless Market & Wallet Header */}
       <div
-        className="panel-subtle"
         style={{
-          marginBottom: 20,
-          padding: '14px 20px',
+          marginBottom: 28,
           display: 'flex',
           flexWrap: 'wrap',
-          alignItems: 'center',
+          alignItems: 'flex-end',
           justifyContent: 'space-between',
-          gap: 16,
+          gap: 20,
         }}
       >
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 28 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 36 }}>
           <div>
-            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-muted)' }}>SOL live price</div>
-            <div style={{ fontSize: '1.4rem', fontWeight: 600 }}>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-muted)', marginBottom: 4 }}>SOL live price</div>
+            <div style={{ fontSize: 'clamp(1.65rem, 2.4vw, 2rem)', fontWeight: 600, letterSpacing: '-0.03em', lineHeight: 1.1 }}>
               ${data.feed.spotUsd.toFixed(2)}{' '}
               <span
                 style={{
@@ -601,14 +599,14 @@ export function StrikeWorkbench({ initialData }: { initialData: LadderViewPayloa
           </div>
 
           <div>
-            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-muted)' }}>20x Perp liquidation price</div>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-muted)', marginBottom: 4 }}>20x Perp liquidation</div>
             <div style={{ fontSize: 'var(--text-body)', fontWeight: 600, color: 'var(--crimson)' }}>
               ${data.perpOverlay.long20xLiqUsd.toFixed(2)}
             </div>
           </div>
 
           <div>
-            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-muted)' }}>Fluiq liquidation price</div>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-muted)', marginBottom: 4 }}>Fluiq liquidation</div>
             <div style={{ fontSize: 'var(--text-body)', fontWeight: 600, color: 'var(--emerald)' }}>
               None
             </div>
@@ -654,13 +652,13 @@ export function StrikeWorkbench({ initialData }: { initialData: LadderViewPayloa
       <div className="workbench-grid">
         {/* LEFT: Price Chart + 4 Simple Target Cards */}
         <div className="panel">
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: 24 }}>
             <div>
-              <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 600 }}>
-                1. Pick a SOL price target
+              <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 600, letterSpacing: '-0.02em' }}>
+                Pick a SOL price target
               </h2>
-              <p style={{ margin: '4px 0 0', fontSize: 'var(--text-sm)', color: 'var(--ink-secondary)' }}>
-                Click any target line on the chart or pick a card below
+              <p style={{ margin: '4px 0 0', fontSize: 'var(--text-sm)', color: 'var(--ink-muted)' }}>
+                Click any target line or card below
               </p>
             </div>
 
@@ -704,7 +702,7 @@ export function StrikeWorkbench({ initialData }: { initialData: LadderViewPayloa
           )}
 
           {/* Vector Chart */}
-          <div style={{ width: '100%', overflow: 'hidden', border: '1px solid var(--border)', borderRadius: 12, background: 'var(--surface)', padding: 10 }}>
+          <div style={{ width: '100%', overflow: 'hidden', padding: '8px 0 4px' }}>
             <svg viewBox="0 0 680 280" style={{ width: '100%', height: 'auto', display: 'block' }} role="img" aria-label="SOL price chart and strike targets">
               {[0.2, 0.4, 0.6, 0.8].map((frac) => {
                 const y = 18 + frac * (280 - 36);
@@ -833,17 +831,17 @@ export function StrikeWorkbench({ initialData }: { initialData: LadderViewPayloa
           </div>
         </div>
 
-        {/* RIGHT: Clean 3-Step Order Ticket */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {/* RIGHT: Calm Sticky Order Ticket */}
+        <div className="trade-ticket-sticky" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
             {activeRung ? (
               <>
-                <div style={{ paddingBottom: 12, borderBottom: '1px solid var(--border)' }}>
-                  <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 600 }}>
-                    2. Place your trade
+                <div>
+                  <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 600, letterSpacing: '-0.02em' }}>
+                    Place your trade
                   </h2>
-                  <p style={{ margin: '4px 0 0', fontSize: 'var(--text-sm)', color: 'var(--ink-secondary)' }}>
-                    Target: SOL {side === 'yes' ? 'above' : 'below'} ${activeRung.rung.strikeUsd.toFixed(2)} (Pool #{activeRung.rung.marketId})
+                  <p style={{ margin: '4px 0 0', fontSize: 'var(--text-sm)', color: 'var(--ink-muted)' }}>
+                    SOL {side === 'yes' ? 'above' : 'below'} ${activeRung.rung.strikeUsd.toFixed(2)} · Pool #{activeRung.rung.marketId}
                   </p>
                 </div>
 
@@ -910,9 +908,19 @@ export function StrikeWorkbench({ initialData }: { initialData: LadderViewPayloa
                   </div>
                 </div>
 
-                {/* 4-Line Plain Summary */}
+                {/* Clean Hairline Summary (No Box-in-Box) */}
                 {entryQuote && (
-                  <div className="panel-subtle" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, fontSize: 'var(--text-sm)' }}>
+                  <div
+                    style={{
+                      padding: '16px 0',
+                      borderTop: '1px solid var(--border)',
+                      borderBottom: '1px solid var(--border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 12,
+                      fontSize: 'var(--text-sm)',
+                    }}
+                  >
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                       <span style={{ color: 'var(--ink-secondary)' }}>Liquidation risk</span>
                       <span style={{ fontWeight: 600, color: 'var(--emerald)' }}>None</span>
@@ -1056,7 +1064,7 @@ export function StrikeWorkbench({ initialData }: { initialData: LadderViewPayloa
 
       {/* Recent Trades & Confirmations */}
       {activity.length > 0 && (
-        <div className="panel" style={{ marginTop: 20 }}>
+        <div className="panel" style={{ marginTop: 32 }}>
           <h3 style={{ margin: '0 0 12px', fontSize: '1rem', fontWeight: 600 }}>Recent activity</h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {activity.map((item) => (
